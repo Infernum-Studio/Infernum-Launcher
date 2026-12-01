@@ -40,7 +40,7 @@ const links = [
 
 <template>
   <aside class="glass relative z-10 m-2.5 mr-0 flex w-[200px] shrink-0 flex-col rounded-2xl px-2.5 pt-5 pb-2.5">
-    <div class="px-3 pb-7" data-tauri-drag-region>
+    <div class="px-3 pb-8" data-tauri-drag-region>
       <div class="pointer-events-none font-display text-[26px] leading-none font-extrabold tracking-[0.06em]">INFERNUM</div>
       <div class="pointer-events-none mt-1 text-[11px] font-semibold tracking-[0.34em] text-muted">LAUNCHER</div>
     </div>
@@ -86,7 +86,7 @@ const links = [
       <button class="social" title="X" aria-label="X" @click="api.openLink('twitter').catch(errors.report)"><IconX class="h-[13px] w-[13px]" /></button>
     </div>
 
-    <RouterLink to="/accounts" class="flex items-center gap-2.5 rounded-xl px-2 py-2 transition hover:bg-white/5">
+    <RouterLink to="/accounts" class="flex items-center gap-2.5 rounded-xl px-3 py-2 transition hover:bg-white/5">
       <span class="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-md bg-white/5">
         <SkinHead v-if="accounts.active" :data-url="skin.skin?.dataUrl ?? null" :size="26" />
       </span>
@@ -109,22 +109,6 @@ const links = [
 .nav-item.active {
   color: #fff;
   background: rgb(255 255 255 / 0.07);
-}
-.nav-item::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 3px;
-  height: 16px;
-  border-radius: 0 3px 3px 0;
-  background: var(--color-ember);
-  box-shadow: 0 0 10px var(--color-ember);
-  transform: translateY(-50%) scaleY(0);
-  transition: transform 0.18s ease;
-}
-.nav-item.active::before {
-  transform: translateY(-50%) scaleY(1);
 }
 .event-list {
   display: grid;
@@ -167,7 +151,6 @@ const links = [
   width: 1px;
   height: 14px;
   background: var(--color-ember);
-  box-shadow: 0 0 8px var(--color-ember);
   transform: translateY(-50%) scaleY(0);
   transition: transform 0.18s ease;
 }
