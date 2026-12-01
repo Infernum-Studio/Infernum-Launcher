@@ -26,7 +26,7 @@ const remove = () => accounts.remove(props.account.id).catch(errors.report)
 </script>
 
 <template>
-  <div class="row flex items-center gap-3 rounded-xl border p-2.5 pr-3" :class="active ? 'is-active' : 'border-line bg-black/15'">
+  <div class="row flex items-center gap-3 rounded-xl border p-2.5 pr-3" :class="active ? 'border-ember/40 bg-accent/10' : 'border-line bg-black/15'">
     <span class="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-white/5">
       <SkinHead :data-url="head" :size="30" />
     </span>
@@ -38,10 +38,3 @@ const remove = () => accounts.remove(props.account.id).catch(errors.report)
     </button>
   </div>
 </template>
-
-<style scoped>
-.is-active {
-  border-color: rgb(255 106 61 / 0.4);
-  background: linear-gradient(90deg, rgb(224 49 58 / 0.14), rgb(255 255 255 / 0.02));
-}
-</style>

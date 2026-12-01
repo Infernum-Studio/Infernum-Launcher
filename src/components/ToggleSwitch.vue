@@ -22,7 +22,7 @@ defineProps<{ label: string; hint?: string }>()
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 .track.on {
-  background: linear-gradient(135deg, var(--color-ember), var(--color-accent));
+  background: var(--color-ember);
 }
 .knob {
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);

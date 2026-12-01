@@ -42,9 +42,7 @@ const showArt = computed(() => !!art.value || !!props.dimBottom)
   inset: 0;
 }
 .shade.plain {
-  background:
-    radial-gradient(ellipse 70% 60% at 78% 100%, rgb(150 40 34 / 0.28), transparent 70%),
-    linear-gradient(180deg, #0c0809 0%, #120b0c 100%);
+  background: linear-gradient(180deg, #0c0809 0%, #120b0c 100%);
 }
 .bottom {
   position: absolute;

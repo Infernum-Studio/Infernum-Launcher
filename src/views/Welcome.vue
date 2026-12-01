@@ -40,7 +40,7 @@ async function finish() {
     <div class="glass-strong w-full max-w-[460px] rounded-3xl p-8">
       <div class="font-display text-xl font-extrabold tracking-[0.18em]">INFERNUM</div>
       <div class="mt-6 flex gap-1.5">
-        <span v-for="(_, i) in steps" :key="i" class="h-1 flex-1 rounded-full transition-colors" :class="i <= step ? 'bg-gradient-to-r from-ember to-accent' : 'bg-white/10'" />
+        <span v-for="(_, i) in steps" :key="i" class="h-1 flex-1 rounded-full transition-colors" :class="i <= step ? 'bg-ember' : 'bg-white/10'" />
       </div>
 
       <Transition name="step" mode="out-in">

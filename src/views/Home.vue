@@ -202,7 +202,7 @@ function stopGame() {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-text);
-  text-shadow: 0 2px 16px color-mix(in srgb, var(--event-accent, var(--color-glow)) 50%, transparent);
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
   transition: color 0.12s;
 }
 .text-action:hover {
@@ -214,7 +214,7 @@ function stopGame() {
   width: 210px;
   height: 36px;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(255 110 60 / 0.45), transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--event-accent, var(--color-glow)) 45%, transparent), transparent);
 }
 .news {
   font-size: 13px;
@@ -247,12 +247,11 @@ function stopGame() {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #fff;
-  text-shadow: 0 2px 18px color-mix(in srgb, var(--event-accent, var(--color-glow)) 60%, transparent);
-  transition: color 0.12s, text-shadow 0.12s, transform 0.08s;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
+  transition: color 0.12s, transform 0.08s;
 }
 .play:hover:not(:disabled) {
   color: var(--color-ember-soft);
-  text-shadow: 0 2px 26px color-mix(in srgb, var(--event-accent, var(--color-glow)) 90%, transparent);
 }
 .play:active:not(:disabled) {
   transform: translateY(1px);
