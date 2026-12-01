@@ -64,7 +64,7 @@ async function saveJvmArgs() {
     </div>
 
     <div class="glass mt-8 rounded-2xl px-7">
-      <SettingRow :title="$t('settings.ram')" :hint="$t('settings.ramHint')">
+      <SettingRow :title="$t('settings.ram')">
         <RamSlider
           v-model="ram"
           :min="store.system.minRamMb"

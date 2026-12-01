@@ -30,12 +30,7 @@ const remove = () => accounts.remove(props.account.id).catch(errors.report)
     <span class="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-white/5">
       <SkinHead :data-url="head" :size="30" />
     </span>
-    <div class="min-w-0 flex-1">
-      <div class="truncate text-sm font-semibold">{{ account.name }}</div>
-      <div class="text-xs text-faint">
-        {{ account.kind === 'microsoft' ? $t('accounts.signedIn') : $t('accounts.offline') }}
-      </div>
-    </div>
+    <div class="min-w-0 flex-1 truncate text-sm font-semibold">{{ account.name }}</div>
     <span v-if="active" class="flex items-center gap-1.5 text-xs font-medium text-ember"><span class="h-1.5 w-1.5 rounded-full bg-ember" />{{ $t('accounts.active') }}</span>
     <button v-else class="btn-ghost !py-1.5" @click="setActive">{{ $t('accounts.use') }}</button>
     <button class="btn !px-2.5 !py-1.5 text-faint hover:bg-white/5 hover:text-danger" @click="remove">

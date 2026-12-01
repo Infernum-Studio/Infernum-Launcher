@@ -24,7 +24,7 @@ const offline = computed(() => accounts.accounts.filter((a) => a.kind === 'offli
     <h1 class="font-display text-[2.6rem] leading-none font-extrabold uppercase">{{ $t('accounts.title') }}</h1>
 
     <div class="glass mt-8 rounded-2xl px-7">
-      <SettingRow v-if="settings.system?.msaEnabled" :title="$t('accounts.microsoftTitle')" :hint="microsoft.length ? undefined : $t('accounts.microsoftHint')">
+      <SettingRow v-if="settings.system?.msaEnabled" :title="$t('accounts.microsoftTitle')">
         <div v-if="microsoft.length" class="flex flex-col gap-2">
           <AccountRow v-for="a in microsoft" :key="a.id" :account="a" />
           <MicrosoftLogin another class="mt-1" />
@@ -45,10 +45,7 @@ const offline = computed(() => accounts.accounts.filter((a) => a.kind === 'offli
           <span class="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[#5865F2]/20 text-base font-semibold text-[#8f98ff]" aria-hidden="true">
             {{ initial }}
           </span>
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-sm font-semibold">{{ discord.session.user.name }}</div>
-            <div class="text-xs text-faint">{{ $t('accounts.discordSignedIn') }}</div>
-          </div>
+          <div class="min-w-0 flex-1 truncate text-sm font-semibold">{{ discord.session.user.name }}</div>
           <button class="btn !px-2.5 !py-1.5 text-faint hover:bg-white/5 hover:text-danger" @click="discord.logout().catch(errors.report)">
             {{ $t('accounts.signOut') }}
           </button>

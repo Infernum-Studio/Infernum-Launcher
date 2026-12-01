@@ -55,8 +55,7 @@ async function finish() {
         </section>
 
         <section v-else-if="current === 'account'" key="account" class="mt-8">
-          <h1 class="font-display text-3xl font-bold uppercase">{{ $t('welcome.accountTitle') }}</h1>
-          <p class="mt-2 mb-6 text-sm text-muted">{{ $t('welcome.accountHint') }}</p>
+          <h1 class="mb-6 font-display text-3xl font-bold uppercase">{{ $t('welcome.accountTitle') }}</h1>
           <div v-if="accounts.active" class="flex items-center justify-between rounded-xl border border-ember/40 bg-accent/10 px-4 py-3 text-sm">
             <span class="font-semibold">{{ accounts.active.name }}</span>
             <span class="text-xs text-muted">{{ $t(`accounts.${accounts.active.kind}`) }}</span>
