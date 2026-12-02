@@ -112,7 +112,7 @@ function stopGame() {
             <span v-for="w in $t('home.loadFailedTitle').split(' ')" :key="w" class="block">{{ w }}</span>
           </h1>
           <p class="mt-4 text-sm text-muted">{{ $t('home.loadFailed') }}</p>
-          <button class="text-action mt-7" @click="events.load()">{{ $t('common.retry') }}</button>
+          <button class="text-action mt-8" @click="events.load()">{{ $t('common.retry') }}</button>
         </div>
 
         <div v-else class="max-w-md">
@@ -120,7 +120,7 @@ function stopGame() {
             <span v-for="w in $t('home.noEventsTitle').split(' ')" :key="w" class="block">{{ w }}</span>
           </h1>
           <p class="mt-4 text-sm text-muted">{{ $t('home.noEvents') }}</p>
-          <button class="text-action mt-7" @click="api.openLink('discord').catch(errors.report)">{{ $t('home.joinDiscord') }}</button>
+          <button class="text-action mt-8" @click="api.openLink('discord').catch(errors.report)">{{ $t('home.joinDiscord') }}</button>
         </div>
       </section>
 
@@ -130,7 +130,7 @@ function stopGame() {
       </section>
     </div>
 
-    <footer class="relative z-20 grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-10">
+    <footer class="relative z-20 grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-[9%]">
       <div class="min-w-0 pr-6">
         <template v-if="isThisEvent && busy && launch.step">
           <div class="mb-1.5 flex max-w-xs justify-between text-xs">
@@ -198,7 +198,7 @@ function stopGame() {
 .text-action {
   font-family: var(--font-display);
   font-size: 1.5rem;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-text);

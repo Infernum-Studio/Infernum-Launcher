@@ -21,7 +21,7 @@ const offline = computed(() => accounts.accounts.filter((a) => a.kind === 'offli
 
 <template>
   <div class="mx-auto max-w-3xl px-8 pt-16 pb-10">
-    <h1 class="font-display text-[2.6rem] leading-none font-extrabold uppercase">{{ $t('accounts.title') }}</h1>
+    <h1 class="font-display text-[2.6rem] leading-none font-semibold uppercase">{{ $t('accounts.title') }}</h1>
 
     <div class="glass mt-8 rounded-2xl px-7">
       <SettingRow v-if="settings.system?.msaEnabled" :title="$t('accounts.microsoftTitle')">
@@ -33,7 +33,7 @@ const offline = computed(() => accounts.accounts.filter((a) => a.kind === 'offli
       </SettingRow>
 
       <SettingRow :title="$t('accounts.offlineTitle')">
-        <div v-if="offline.length" class="mb-4 flex flex-col gap-2">
+        <div v-if="offline.length" class="mb-3 flex flex-col gap-2">
           <AccountRow v-for="a in offline" :key="a.id" :account="a" />
         </div>
         <AccountForm />

@@ -54,7 +54,7 @@ async function saveJvmArgs() {
 <template>
   <div v-if="store.settings && store.system" class="mx-auto max-w-3xl px-8 pt-16 pb-10">
     <div class="flex items-end justify-between">
-      <h1 class="font-display text-[2.6rem] leading-none font-extrabold uppercase">{{ $t('settings.title') }}</h1>
+      <h1 class="font-display text-[2.6rem] leading-none font-semibold uppercase">{{ $t('settings.title') }}</h1>
       <Transition name="fade">
         <span v-if="saved" class="flex items-center gap-1.5 text-sm text-ok">
           <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5l3 3 7-7" /></svg>
