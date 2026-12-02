@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { ChevronUp } from '@lucide/vue'
 import SkinViewer from '@/components/SkinViewer.vue'
 import ErrorDialog from '@/components/ErrorDialog.vue'
 import DiscordRequiredDialog from '@/components/DiscordRequiredDialog.vue'
@@ -149,7 +150,7 @@ function stopGame() {
       </div>
 
       <button class="news flex flex-col items-center gap-1" :class="{ open: newsOpen }" @click="newsOpen = !newsOpen">
-        <svg viewBox="0 0 24 12" class="chev h-3 w-6" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10l9-7 9 7" /></svg>
+        <ChevronUp class="chev" :size="24" :stroke-width="1.8" absolute-stroke-width aria-hidden="true" />
         {{ $t('home.news') }}
       </button>
 

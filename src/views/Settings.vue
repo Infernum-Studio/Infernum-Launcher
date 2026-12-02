@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Check } from '@lucide/vue'
 import RamSlider from '@/components/RamSlider.vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import SettingRow from '@/components/SettingRow.vue'
@@ -57,7 +58,7 @@ async function saveJvmArgs() {
       <h1 class="font-display text-[2.6rem] leading-none font-semibold uppercase">{{ $t('settings.title') }}</h1>
       <Transition name="fade">
         <span v-if="saved" class="flex items-center gap-1.5 text-sm text-ok">
-          <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5l3 3 7-7" /></svg>
+          <Check :size="16" :stroke-width="1.8" absolute-stroke-width aria-hidden="true" />
           {{ $t('settings.saved') }}
         </span>
       </Transition>
