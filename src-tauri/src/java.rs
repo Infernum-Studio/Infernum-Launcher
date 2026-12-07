@@ -214,7 +214,7 @@ fn extract(archive: &Path, dest: &Path) -> AppResult<PathBuf> {
                 #[cfg(unix)]
                 if let Some(mode) = entry.unix_mode() {
                     use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode))?;
+                    std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode & 0o777))?;
                 }
             }
         }

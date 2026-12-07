@@ -199,7 +199,7 @@ pub fn read_mrpack(path: &Path) -> AppResult<Mrpack> {
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().replace('\\', "/");
+        let name = entry.name()?.replace('\\', "/");
         let (target, rel) = if let Some(rel) = name.strip_prefix("overrides/") {
             (&mut overrides, rel.to_string())
         } else if let Some(rel) = name.strip_prefix("client-overrides/") {
