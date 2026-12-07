@@ -6,7 +6,7 @@ authors = ["Infernum Studio"]
 license = "GPL-3.0-only"
 repository = "https://github.com/Infernum-Studio/Infernum-Launcher"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 
 [lib]
 name = "infernum_launcher_lib"
