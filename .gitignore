@@ -4,3 +4,4 @@ dist/
 .env
 *.log
 src-tauri/gen/
+src-tauri/.cargo/config.toml
