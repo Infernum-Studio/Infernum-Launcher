@@ -221,7 +221,8 @@ fn extract(archive: &Path, dest: &Path) -> AppResult<PathBuf> {
     } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         let gz = flate2::read::GzDecoder::new(std::fs::File::open(archive)?);
         let mut tar = tar::Archive::new(gz);
-        tar.set_preserve_permissions(true);
+
+        tar.set_preserve_permissions(false);
         // Archive::unpack mantiene cada entrada dentro del desttino, incluidas
         //  las escrituras a través de symlinks y hard links
         tar.unpack(dest)?;
@@ -387,6 +388,47 @@ mod tests {
         let home = extract(&archive, &out).unwrap();
         assert_eq!(std::fs::read(home.join("bin/javaw.exe")).unwrap(), b"exe");
         assert!(!dir.path().join("evil.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tar_drops_setuid_and_keeps_exec() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("jre.tar.gz");
+        tar_gz(&archive, |b| {
+            let mut h = header(tar::EntryType::Regular, 4);
+            h.set_mode(0o4755);
+            b.append_data(&mut h, "jdk/bin/java", &b"java"[..]).unwrap();
+        });
+        let home = extract(&archive, &dir.path().join("out")).unwrap();
+        let mode = std::fs::metadata(home.join("bin/java"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o7777, 0o755);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zip_drops_setuid_and_keeps_exec() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("jre.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        let options =
+            zip::write::SimpleFileOptions::default().external_attributes((0o100000 | 0o4755) << 16);
+        zip.start_file("jdk/bin/java", options).unwrap();
+        zip.write_all(b"java").unwrap();
+        zip.finish().unwrap();
+
+        let home = extract(&archive, &dir.path().join("out")).unwrap();
+        let mode = std::fs::metadata(home.join("bin/java"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o7777, 0o755);
     }
 
     #[test]
