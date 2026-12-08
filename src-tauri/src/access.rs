@@ -77,10 +77,15 @@ pub async fn check(state: &AppState, event: &Event) -> AppResult<Option<Session>
             }
             Ok(session)
         }
-        Access::LoginRequired => Err(AppError::new(
-            "login_required",
-            "this event needs a Discord login",
-        )),
+        Access::LoginRequired => {
+            if let Some(session) = &session {
+                discord_auth::forget_rejected(&state.paths, &session.token).await;
+            }
+            Err(AppError::new(
+                "login_required",
+                "this event needs a Discord login",
+            ))
+        }
         Access::NotWhitelisted => {
             revoke(state, event).await;
             Err(AppError::new(

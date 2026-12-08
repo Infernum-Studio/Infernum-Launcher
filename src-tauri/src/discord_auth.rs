@@ -117,6 +117,18 @@ pub async fn logout(paths: &Paths) -> AppResult<()> {
     remove_session_file(paths).await
 }
 
+pub async fn forget_rejected(paths: &Paths, token: &str) {
+    let _guard = SESSION_LOCK.lock().await;
+    let Ok(bytes) = tokio::fs::read(paths.session_file()).await else {
+        return;
+    };
+    if serde_json::from_slice::<Session>(&bytes).is_ok_and(|s| s.token == token)
+        && let Err(err) = remove_session_file(paths).await
+    {
+        log::warn!("could not remove session.json: {err}");
+    }
+}
+
 async fn save_unless_cancelled(
     paths: &Paths,
     session: &Session,
@@ -355,7 +367,7 @@ async fn exchange(api_base: &str, code: &str, verifier: &str) -> AppResult<Sessi
 
 pub async fn login(paths: &Paths, cancel: &CancellationToken) -> AppResult<LoginOutcome> {
     let api_base = crate::config::api_base_url();
-    if api_base.is_empty() {
+    if api_base.is_empty() || (!cfg!(debug_assertions) && !api_base.starts_with("https://")) {
         return Err(AppError::api_unavailable());
     }
     let Some(listener) = bind(cancel).await? else {
@@ -547,6 +559,21 @@ mod tests {
                 name: "tester".into(),
             },
         }
+    }
+
+    #[tokio::test]
+    async fn forgets_only_the_rejected_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().to_path_buf());
+        let live = CancellationToken::new();
+        save_unless_cancelled(&paths, &session(chrono::TimeDelta::days(7)), &live)
+            .await
+            .unwrap();
+        forget_rejected(&paths, "older-token").await;
+        assert!(current(&paths).await.is_some(), "a newer login is kept");
+        forget_rejected(&paths, "secret-token").await;
+        assert!(!paths.session_file().exists());
+        forget_rejected(&paths, "secret-token").await;
     }
 
     #[tokio::test]
