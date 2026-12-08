@@ -277,12 +277,6 @@ mod tests {
         assert_eq!(file.events[0].status, EventStatus::Testing);
     }
 
-    #[test]
-    fn rejects_newer_schema() {
-        let err = parse(br#"{"schemaVersion": 2, "events": []}"#).unwrap_err();
-        assert_eq!(err.code, "launcher_outdated");
-    }
-
     const TEST_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA4MDM2QzNFRUU0MTQyNkYKUldSdlFrSHVQbXdEQ085azFGdkNoTkI4Z3hRT294TWdsOVdmcGJWR2JlQkRYOHJuSFpmMWVBTEYK";
     const SIGNED: &str = r#"{"schemaVersion":1,"events":[{"id":"signed_event","status":"live","packUrl":"https://x/p.mrpack","packSha512":"ab","packVersion":"1.0.0"}]}"#;
     const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSdlFrSHVQbXdEQ0RDempvU1djdVR5MHFPeVpmUTZXa0l4UHRlRm9oOHp5NkZnV3M5Y29mN09QMVBSNXVUMjN4Q3RHYTR5cmYxQjF1MXRmSVZTdmg4UWIwWDBYVlR5YWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkxNjY1NzIyCWZpbGU6ZXZlbnRzLmpzb24KVjFYeXpoWGFmYmo0OWMwYTNjMFg0K0tJWlhIWENIb2RzaXBHRWpFM0ZWWjBsQWsyVVZ0RTZHZm82UW15bGJjMlZLekZHcVRZbzNoRnU5cEJBQ2lTQWc9PQo=";

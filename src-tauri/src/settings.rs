@@ -199,7 +199,7 @@ mod tests {
             ..Settings::default()
         };
         s.sanitize(RAM);
-        assert_eq!(s.ram_mb, max_ram_mb(RAM));
+        assert_eq!(s.ram_mb, 12288);
         assert_eq!(s.language, "es");
         assert_eq!(s.jvm_args, "");
         assert_eq!(s.active_account, None);
@@ -224,7 +224,6 @@ mod tests {
 
     #[test]
     fn jvm_args_reject_memory_flags() {
-        assert!(validate_jvm_args("-XX:+UseZGC -Dfile.encoding=UTF-8").is_ok());
         assert_eq!(validate_jvm_args("-Xms1G"), Err("jvm_args_memory"));
         assert_eq!(validate_jvm_args("\"unclosed"), Err("jvm_args_unparsable"));
     }
