@@ -175,6 +175,7 @@ async fn sync_from(
 
     let total: u64 = missing.iter().map(|(m, _)| m.size).sum();
     let mut done = 0;
+    let mut state = EventState::load(paths, &event.id).await;
     for (m, target) in missing {
         log::info!("Descargando el mod {}", m.id);
         clear_target(paths, event, &target).await?;
@@ -191,9 +192,12 @@ async fn sync_from(
             },
         )
         .await?;
+        state
+            .private_files
+            .insert(format!("mods/{}", m.file_name), m.sha512.to_lowercase());
+        state.save(paths, &event.id).await?;
     }
 
-    let mut state = EventState::load(paths, &event.id).await;
     let current: HashSet<String> = wanted.keys().map(|k| same_name_key(k)).collect();
     for old in state.private_files.keys() {
         let key = same_name_key(old);
@@ -319,6 +323,23 @@ mod tests {
             s.mods(),
             ["hc2-1.0.0.jar"],
             "Un jar válido no se descarga de nuevo"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_keeps_the_earlier_jars_recorded() {
+        let s = Setup::new();
+        s.serve("1.0.0", JAR);
+        let mut unserved = private_mod("b.jar", b"never served");
+        unserved.id = "hc3".into();
+        let event = event("1.0.0", vec![private_mod("a.jar", JAR), unserved]);
+        assert!(s.run(&event, &[]).await.is_err());
+        assert_eq!(s.mods(), ["a.jar"]);
+        let state = EventState::load(&s.paths, "hc").await;
+        assert_eq!(
+            state.private_files.keys().collect::<Vec<_>>(),
+            ["mods/a.jar"],
+            "revoke() tiene que poder borrar a.jar"
         );
     }
 
