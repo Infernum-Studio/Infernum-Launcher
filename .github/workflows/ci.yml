@@ -39,7 +39,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Linux system packages
+      - name: Paquetes de Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -90,7 +90,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Linux system packages
+      - name: Paquetes de Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -114,7 +114,7 @@ jobs:
       - run: pnpm build
       - run: cargo build --locked
         working-directory: src-tauri
-      - name: Build test pack and events.json
+      - name: Generar pack de prueba y events.json
         shell: python
         env:
           E2E: ${{ runner.temp }}/e2e
@@ -173,7 +173,7 @@ jobs:
               "activeAccount": "c9e3c8b0-b1a6-3d94-bb44-30655e40c01a",
           }))
 
-      - name: Sign events.json with a throwaway key
+      - name: Firmar events.json con una clave Ed25519 temporal
         shell: bash
         env:
           E2E: ${{ runner.temp }}/e2e
@@ -205,13 +205,13 @@ jobs:
           if (Test-Path $log) { Get-Content $log -Tail 60 }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Get-Process java, javaw -ErrorAction SilentlyContinue | Stop-Process -Force
-          if (-not $result -or $result.Line -notmatch "game started") { throw "autoplay did not start the game" }
+          if (-not $result -or $result.Line -notmatch "game started") { throw "autoplay no pudo iniciar el juego" }
           $mods = Get-ChildItem "$e2e\data\theseus\profiles\hellcraft2\mods" -Name
-          if ($mods -notcontains "sodium-neoforge-0.8.14+mc1.21.11.jar") { throw "pack mod missing" }
-          if ($mods -notcontains "sodium-private.jar") { throw "private mod missing" }
-          if (Test-Path "$e2e\data\quarantine\hellcraft2") { throw "something was quarantined" }
+          if ($mods -notcontains "sodium-neoforge-0.8.14+mc1.21.11.jar") { throw "falta el mod del modpack" }
+          if ($mods -notcontains "sodium-private.jar") { throw "falta el mod privado" }
+          if (Test-Path "$e2e\data\quarantine\hellcraft2") { throw "algo fue puesto en cuarentena" }
 
-      - name: Run launcher with autoplay (Linux)
+      - name: Ejecutar el launcher con autoplay (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -233,10 +233,10 @@ jobs:
           tail -n 60 "$log" || true
           kill "$pid" 2>/dev/null || true
           pkill -f "$e2e/data" || true
-          [[ "$result" == "autoplay: game started" ]] || { echo "autoplay did not start the game"; exit 1; }
-          ls "$e2e/data/theseus/profiles/hellcraft2/mods" | grep -qxF "sodium-neoforge-0.8.14+mc1.21.11.jar" || { echo "pack mod missing"; exit 1; }
-          ls "$e2e/data/theseus/profiles/hellcraft2/mods" | grep -qxF "sodium-private.jar" || { echo "private mod missing"; exit 1; }
-          [ ! -e "$e2e/data/quarantine/hellcraft2" ] || { echo "something was quarantined"; exit 1; }
+          [[ "$result" == "autoplay: game started" ]] || { echo "autoplay no pudo iniciar el juego"; exit 1; }
+          ls "$e2e/data/theseus/profiles/hellcraft2/mods" | grep -qxF "sodium-neoforge-0.8.14+mc1.21.11.jar" || { echo "falta el mod del modpack"; exit 1; }
+          ls "$e2e/data/theseus/profiles/hellcraft2/mods" | grep -qxF "sodium-private.jar" || { echo "falta el mod privado"; exit 1; }
+          [ ! -e "$e2e/data/quarantine/hellcraft2" ] || { echo "algo fue puesto en cuarentena"; exit 1; }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -261,7 +261,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Linux system packages
+      - name: Paquetes de Linux
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
