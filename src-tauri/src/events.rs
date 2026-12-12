@@ -167,6 +167,7 @@ pub async fn cached(paths: &Paths) -> Option<EventsFile> {
 pub struct Source {
     pub url: String,
     pub public_key: String,
+    pub mldsa_key: String,
 }
 
 impl Source {
@@ -174,6 +175,7 @@ impl Source {
         Self {
             url: crate::config::events_url(),
             public_key: crate::config::events_public_key(),
+            mldsa_key: crate::config::events_mldsa_public_key(),
         }
     }
 }
@@ -210,11 +212,18 @@ async fn list_from(paths: &Paths, refresh: bool, source: &Source) -> AppResult<E
 
 async fn fetch(paths: &Paths, source: &Source) -> AppResult<EventsFile> {
     let bytes = crate::net::fetch_bytes(&source.url, 1024 * 1024).await?;
-    if source.public_key.is_empty() {
-        log::warn!("debug build without an events.json key: signature not checked");
-    } else {
-        let signature = crate::net::fetch_bytes(&format!("{}.sig", source.url), 16 * 1024).await?;
-        verify_signature(&bytes, &signature, &source.public_key)?;
+    // Tiene que firmarse con las 2 claves
+    match (source.public_key.is_empty(), source.mldsa_key.is_empty()) {
+        (true, true) => log::warn!("debug build without events.json keys: signatures not checked"),
+        (false, false) => {
+            let signature =
+                crate::net::fetch_bytes(&format!("{}.sig", source.url), 16 * 1024).await?;
+            verify_signature(&bytes, &signature, &source.public_key)?;
+            let signature =
+                crate::net::fetch_bytes(&format!("{}.mldsa.sig", source.url), 16 * 1024).await?;
+            verify_mldsa(&bytes, &signature, &source.mldsa_key)?;
+        }
+        _ => return Err(bad_signature("only one of the two events.json keys is set")),
     }
     let file = parse(&bytes)?;
     crate::paths::write_atomic(&paths.events_cache(), &bytes).await?;
@@ -246,6 +255,30 @@ pub fn verify_signature(bytes: &[u8], signature: &[u8], public_key: &str) -> App
         .ok_or_else(|| bad_signature("events.json.sig is not a minisign signature"))?;
     key.verify(bytes, &signature, false)
         .map_err(|err| bad_signature(format!("events.json signature: {err}")))
+}
+
+const MLDSA_CONTEXT: &[u8] = b"infernum-events-v1";
+
+fn decode_base64(raw: &[u8]) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let text = std::str::from_utf8(raw).ok()?.trim();
+    base64::engine::general_purpose::STANDARD.decode(text).ok()
+}
+
+pub fn verify_mldsa(bytes: &[u8], signature: &[u8], public_key: &str) -> AppResult<()> {
+    use ml_dsa::{EncodedVerifyingKey, MlDsa87, Signature, VerifyingKey};
+    let key = decode_base64(public_key.as_bytes())
+        .and_then(|raw| EncodedVerifyingKey::<MlDsa87>::try_from(raw.as_slice()).ok())
+        .map(|enc| VerifyingKey::<MlDsa87>::decode(&enc))
+        .ok_or_else(|| bad_signature("the built-in events.json ML-DSA key is invalid"))?;
+    let signature = decode_base64(signature)
+        .and_then(|raw| Signature::<MlDsa87>::try_from(raw.as_slice()).ok())
+        .ok_or_else(|| bad_signature("events.json.mldsa.sig is not an ML-DSA-87 signature"))?;
+    if key.verify_with_context(bytes, MLDSA_CONTEXT, &signature) {
+        Ok(())
+    } else {
+        Err(bad_signature("events.json ML-DSA signature does not match"))
+    }
 }
 
 pub async fn get(paths: &Paths, id: &str) -> AppResult<Event> {
@@ -295,21 +328,56 @@ mod tests {
         assert_eq!(err.unwrap_err().code, "events_signature");
     }
 
-    fn source(dir: &std::path::Path, public_key: &str) -> Source {
+    const MLDSA_KEY: &str = include_str!("testdata/test.mldsa.pub");
+    const MLDSA_OTHER_KEY: &str = include_str!("testdata/other.mldsa.pub");
+    const MLDSA_SIGNATURE: &str = include_str!("testdata/signed.json.mldsa.sig");
+
+    #[test]
+    fn accepts_only_valid_mldsa_signatures() {
+        verify_mldsa(SIGNED.as_bytes(), MLDSA_SIGNATURE.as_bytes(), MLDSA_KEY).unwrap();
+
+        let rejected = |bytes: &[u8], signature: &[u8], key: &str| {
+            let err = verify_mldsa(bytes, signature, key).unwrap_err();
+            assert_eq!(err.code, "events_signature");
+        };
+        let tampered = SIGNED.replace("\"ab\"", "\"cd\"");
+        rejected(tampered.as_bytes(), MLDSA_SIGNATURE.as_bytes(), MLDSA_KEY);
+        rejected(
+            SIGNED.as_bytes(),
+            MLDSA_SIGNATURE.as_bytes(),
+            MLDSA_OTHER_KEY,
+        );
+        rejected(SIGNED.as_bytes(), SIGNATURE.as_bytes(), MLDSA_KEY);
+        rejected(SIGNED.as_bytes(), MLDSA_SIGNATURE.as_bytes(), TEST_KEY);
+
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let mut raw = b64.decode(MLDSA_SIGNATURE.trim()).unwrap();
+        raw[100] ^= 1;
+        rejected(SIGNED.as_bytes(), b64.encode(&raw).as_bytes(), MLDSA_KEY);
+    }
+
+    fn source(dir: &std::path::Path, public_key: &str, mldsa_key: &str) -> Source {
         Source {
             url: format!("file://{}", dir.join("events.json").display()),
             public_key: public_key.to_string(),
+            mldsa_key: mldsa_key.to_string(),
         }
+    }
+
+    fn write_signed(dir: &std::path::Path, minisign: &str, mldsa: &str) {
+        std::fs::write(dir.join("events.json"), SIGNED).unwrap();
+        std::fs::write(dir.join("events.json.sig"), minisign).unwrap();
+        std::fs::write(dir.join("events.json.mldsa.sig"), mldsa).unwrap();
     }
 
     #[tokio::test]
     async fn signed_list_is_cached_and_bad_signature_falls_back() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(dir.path().join("root"));
-        std::fs::write(dir.path().join("events.json"), SIGNED).unwrap();
-        std::fs::write(dir.path().join("events.json.sig"), SIGNATURE).unwrap();
+        write_signed(dir.path(), SIGNATURE, MLDSA_SIGNATURE);
 
-        let list = list_from(&paths, true, &source(dir.path(), TEST_KEY))
+        let list = list_from(&paths, true, &source(dir.path(), TEST_KEY, MLDSA_KEY))
             .await
             .unwrap();
         assert!(!list.offline);
@@ -320,7 +388,7 @@ mod tests {
             SIGNED.replace("signed_event", "evil_event"),
         )
         .unwrap();
-        let list = list_from(&paths, true, &source(dir.path(), TEST_KEY))
+        let list = list_from(&paths, true, &source(dir.path(), TEST_KEY, MLDSA_KEY))
             .await
             .unwrap();
         assert!(list.offline);
@@ -329,10 +397,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn both_signatures_are_required() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("root"));
+        let both = source(dir.path(), TEST_KEY, MLDSA_KEY);
+
+        let rejected = |minisign: &str, mldsa: &str| {
+            write_signed(dir.path(), minisign, mldsa);
+            async { list_from(&paths, true, &both).await.unwrap_err().code }
+        };
+        assert_eq!(rejected(SIGNATURE, "garbage").await, "events_signature");
+        assert_eq!(
+            rejected("garbage", MLDSA_SIGNATURE).await,
+            "events_signature"
+        );
+
+        write_signed(dir.path(), SIGNATURE, MLDSA_SIGNATURE);
+        std::fs::remove_file(dir.path().join("events.json.mldsa.sig")).unwrap();
+        assert_eq!(list_from(&paths, true, &both).await.unwrap_err().code, "io");
+
+        write_signed(dir.path(), SIGNATURE, MLDSA_SIGNATURE);
+        for half in [
+            source(dir.path(), TEST_KEY, ""),
+            source(dir.path(), "", MLDSA_KEY),
+        ] {
+            let err = list_from(&paths, true, &half).await.unwrap_err();
+            assert_eq!(err.code, "events_signature");
+        }
+        assert!(
+            cached(&paths).await.is_none(),
+            "nothing unverified is cached"
+        );
+    }
+
+    #[tokio::test]
     async fn unreachable_list_without_cache_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(dir.path().join("root"));
-        let err = list_from(&paths, true, &source(dir.path(), TEST_KEY))
+        let err = list_from(&paths, true, &source(dir.path(), TEST_KEY, MLDSA_KEY))
             .await
             .unwrap_err();
         assert_eq!(err.code, "io");
@@ -350,7 +452,7 @@ mod tests {
             r#"{"schemaVersion": 99, "events": []}"#,
         )
         .unwrap();
-        let err = list_from(&paths, true, &source(dir.path(), ""))
+        let err = list_from(&paths, true, &source(dir.path(), "", ""))
             .await
             .unwrap_err();
         assert_eq!(err.code, "launcher_outdated");

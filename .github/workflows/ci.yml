@@ -182,7 +182,29 @@ jobs:
           pnpm tauri signer sign -f "$E2E/events.key" -p "" "$E2E/events.json"
           echo "INFERNUM_EVENTS_PUBKEY=$(cat "$E2E/events.key.pub")" >> "$GITHUB_ENV"
 
-      - name: Run launcher with autoplay (Windows)
+      - name: Firmar events.json con una clave ML-DSA temporal
+        shell: bash
+        env:
+          E2E: ${{ runner.temp }}/e2e
+        run: |
+          python -m venv "$RUNNER_TEMP/mldsa-venv"
+          py="$RUNNER_TEMP/mldsa-venv/bin/python"
+          [ -x "$py" ] || py="$RUNNER_TEMP/mldsa-venv/Scripts/python.exe"
+          "$py" -m pip install --quiet cryptography==50.0.1
+          "$py" - <<'EOF'
+          import base64, os, pathlib
+          from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA87PrivateKey
+
+          e2e = pathlib.Path(os.environ["E2E"])
+          key = MLDSA87PrivateKey.generate()
+          data = (e2e / "events.json").read_bytes()
+          (e2e / "events.json.mldsa.sig").write_text(base64.b64encode(key.sign(data, b"infernum-events-v1")).decode())
+          pub = base64.b64encode(key.public_key().public_bytes_raw()).decode()
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"INFERNUM_EVENTS_MLDSA_PUBKEY={pub}\n")
+          EOF
+
+      - name: Ejecutar el launcher con autoplay (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
