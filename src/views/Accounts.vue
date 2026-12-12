@@ -46,7 +46,7 @@ const offline = computed(() => accounts.accounts.filter((a) => a.kind === 'offli
             {{ initial }}
           </span>
           <div class="min-w-0 flex-1 truncate text-sm font-semibold">{{ discord.session.user.name }}</div>
-          <button class="btn !px-2.5 !py-1.5 text-faint hover:bg-white/5 hover:text-danger" @click="discord.logout().catch(errors.report)">
+          <button class="btn !px-2.5 !py-1.5 text-faint focus-visible:-outline-offset-2 hover:bg-white/5 hover:text-danger" @click="discord.logout().catch(errors.report)">
             {{ $t('accounts.signOut') }}
           </button>
         </div>

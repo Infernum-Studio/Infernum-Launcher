@@ -30,7 +30,7 @@ async function login() {
   <div>
     <div class="flex min-h-11 items-center gap-2">
       <button
-        class="h-11 flex-1 aria-disabled:pointer-events-none aria-disabled:opacity-60"
+        class="h-11 flex-1 focus-visible:-outline-offset-2 aria-disabled:pointer-events-none aria-disabled:opacity-60"
         :class="props.inDialog ? 'btn-danger' : 'btn-ghost'"
         :aria-disabled="discord.waiting"
         @click="login"
@@ -38,7 +38,7 @@ async function login() {
         <IconDiscord class="h-4 w-4 shrink-0" :class="props.inDialog ? '' : 'text-[#5865F2]'" />
         {{ discord.waiting ? $t('accounts.waitingDiscord') : $t('accounts.loginDiscord') }}
       </button>
-      <button v-if="discord.waiting && !props.inDialog" class="btn-ghost h-11" @click="discord.cancel().catch(errors.report)">
+      <button v-if="discord.waiting && !props.inDialog" class="btn-ghost h-11 focus-visible:-outline-offset-2" @click="discord.cancel().catch(errors.report)">
         {{ $t('common.cancel') }}
       </button>
     </div>
