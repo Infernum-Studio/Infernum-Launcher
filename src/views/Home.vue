@@ -63,8 +63,7 @@ const playDisabled = computed(
     event.value.status === 'ended' ||
     !accounts.active ||
     (launch.phase !== 'idle' && !isThisEvent.value) ||
-    phase.value === 'launching' ||
-    phase.value === 'cancelling',
+    busy.value,
 )
 const lowRam = computed(() => {
   const min = event.value?.ram?.minMb
@@ -78,12 +77,14 @@ const stepText = computed(() =>
 )
 const error = computed(() => (!launch.eventId || isThisEvent.value ? launch.error : null))
 
-const confirming = ref<'installing' | 'running' | null>(null)
+const canCancel = computed(() => phase.value === 'checking' || phase.value === 'installing')
+const confirming = ref<'install' | 'game' | null>(null)
 watch(phase, (p) => {
-  if (p !== confirming.value) confirming.value = null
+  const valid = confirming.value === 'install' ? canCancel.value : p === 'running'
+  if (!valid) confirming.value = null
 })
 const confirmText = computed(() =>
-  confirming.value === 'installing'
+  confirming.value === 'install'
     ? { title: 'play.cancelTitle', body: 'play.cancelBody', confirm: 'play.cancelConfirm', close: 'play.cancelKeep' }
     : { title: 'play.stopTitle', body: 'play.stopBody', confirm: 'play.stopConfirm', close: 'common.cancel' },
 )
@@ -91,8 +92,7 @@ const confirmText = computed(() =>
 function play() {
   if (!event.value) return
   if (phase.value === 'idle') launch.play(event.value.id)
-  else if (phase.value === 'installing' || phase.value === 'running') confirming.value = phase.value
-  else launch.stop().catch(errors.report)
+  else if (phase.value === 'running') confirming.value = 'game'
 }
 
 function confirmStop() {
@@ -142,13 +142,16 @@ function confirmStop() {
     <footer class="relative z-20 grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-[9%]">
       <div class="min-w-0 pr-6">
         <template v-if="isThisEvent && busy && launch.step">
-          <div class="mb-1.5 flex max-w-xs justify-between text-xs">
-            <span class="truncate text-muted">{{ stepText }}</span>
-            <span v-if="launch.percent !== null" class="tabular-nums">{{ Math.floor(launch.percent) }}%</span>
-          </div>
-          <div class="h-[3px] max-w-xs overflow-hidden rounded-full bg-white/10">
-            <div v-if="launch.percent !== null" :key="launch.step" class="h-full rounded-full bg-ember transition-[width] duration-150 ease-linear" :style="{ width: `${launch.percent}%` }" />
-            <div v-else class="indeterminate h-full w-1/4 rounded-full bg-ember" />
+          <div class="max-w-xs">
+            <div class="mb-1.5 flex justify-between text-xs">
+              <span class="truncate text-muted">{{ stepText }}</span>
+              <span v-if="launch.percent !== null" class="tabular-nums">{{ Math.floor(launch.percent) }}%</span>
+            </div>
+            <div class="h-[3px] overflow-hidden rounded-full bg-white/10">
+              <div v-if="launch.percent !== null" :key="launch.step" class="h-full rounded-full bg-ember transition-[width] duration-150 ease-linear" :style="{ width: `${launch.percent}%` }" />
+              <div v-else class="indeterminate h-full w-1/4 rounded-full bg-ember" />
+            </div>
+            <button class="text-action mt-1.5 block !text-xl" :class="{ invisible: !canCancel }" @click="confirming = 'install'">{{ $t('common.cancel') }}</button>
           </div>
         </template>
         <p v-else-if="phase === 'running'" class="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
@@ -270,8 +273,8 @@ function confirmStop() {
   color: rgb(246 238 235 / 0.4);
   text-shadow: none;
 }
-.play.busy,
 .play.busy:disabled {
+  cursor: default;
   color: var(--color-text);
   font-size: 1.6rem;
   text-shadow: none;

@@ -102,6 +102,16 @@ describe('launch store', () => {
     expect(launch.phase).toBe('idle')
   })
 
+  it('stays cancelling when a late download update arrives', async () => {
+    const launch = useLaunchStore()
+    await launch.listenAll()
+    mocks.handlers.progress!({ eventId: 'e', step: 'mods', percent: 40, message: null })
+    await launch.stop()
+    mocks.handlers.progress!({ eventId: 'e', step: 'mods', percent: 45, message: null })
+    expect(launch.phase).toBe('cancelling')
+    expect(launch.percent).toBeNull()
+  })
+
   it('picks up a game that is already running', async () => {
     mocks.api.gameStatus.mockResolvedValue({ runningEvent: 'e' })
     const launch = useLaunchStore()
