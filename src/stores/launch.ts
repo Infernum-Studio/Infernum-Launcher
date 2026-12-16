@@ -42,6 +42,7 @@ export const useLaunchStore = defineStore('launch', () => {
     listening = true
     await listenTo.progress((p) => {
       if (phase.value === 'running') return
+      if (phase.value === 'cancelling' && p.step !== 'cancelling') return
       eventId.value = p.eventId
       step.value = p.step
       percent.value = p.percent
@@ -89,8 +90,16 @@ export const useLaunchStore = defineStore('launch', () => {
   }
 
   async function stop() {
-    if (phase.value === 'running') await api.killGame()
-    else await api.cancelInstall()
+    if (phase.value === 'running') return api.killGame()
+    phase.value = 'cancelling'
+    step.value = 'cancelling'
+    percent.value = null
+    try {
+      await api.cancelInstall()
+    } catch (err) {
+      if (phase.value === 'cancelling') phase.value = 'installing'
+      throw err
+    }
   }
 
   return {

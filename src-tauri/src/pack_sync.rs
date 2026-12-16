@@ -336,18 +336,24 @@ async fn sync_files(
     }
     let to_download: Vec<_> = futures::stream::iter(listed)
         .map(|(file, target, sha512)| async move {
+            if cancel.is_cancelled() {
+                return Err(AppError::cancelled());
+            }
             let ok = matches_hash(&target, &sha512).await;
-            (!ok).then_some((file, target, sha512))
+            Ok((!ok).then_some((file, target, sha512)))
         })
         .buffered(MAX_PARALLEL_HASHES)
-        .filter_map(|changed| async move { changed })
-        .collect()
-        .await;
+        .try_filter_map(|changed| async move { Ok(changed) })
+        .try_collect()
+        .await?;
     for (path, bytes) in pack
         .overrides
         .iter()
         .filter(|(p, _)| is_managed_override(p))
     {
+        if cancel.is_cancelled() {
+            return Err(AppError::cancelled());
+        }
         let sha512 = net::sha512_hex(bytes);
         let unsafe_path = || AppError::new("invalid_pack", format!("unsafe path {path}"));
         let key = paths::normalize_rel(path).ok_or_else(unsafe_path)?;
@@ -994,25 +1000,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancelled_sync_leaves_no_partial_files() {
+    async fn cancelling_stops_the_check_of_installed_files() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.jar");
-        std::fs::write(&src, b"mod a").unwrap();
-        let game = dir.path().join("game");
-        let mut pack = pack_with(&[("minecraft", "1.21.1")]);
-        pack.index.files.push(pack_file(
+        std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+        std::fs::write(dir.path().join("mods/a.jar"), b"jar").unwrap();
+        let mut pack = pack_with(&[("minecraft", "1.21.11")]);
+        pack.index.files = vec![pack_file(
             "mods/a.jar",
-            format!("file://{}", src.display()),
-            b"mod a",
-        ));
+            "https://x.test/a.jar".into(),
+            b"jar",
+        )];
         let cancel = CancellationToken::new();
         cancel.cancel();
-        let err = sync_files(&game, &pack, &BTreeMap::new(), &Reporter::silent(), &cancel)
-            .await
-            .unwrap_err();
-        assert_eq!(err.code, "cancelled");
-        let leftovers = std::fs::read_dir(game.join("mods")).map_or(0, |d| d.count());
-        assert_eq!(leftovers, 0);
+        let result = sync_files(
+            dir.path(),
+            &pack,
+            &BTreeMap::new(),
+            &Reporter::silent(),
+            &cancel,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code, "cancelled");
     }
 
     #[test]
