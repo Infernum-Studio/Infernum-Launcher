@@ -48,10 +48,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
-          components: clippy, rustfmt
+      - name: Instalar Rust (rust-toolchain.toml)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: src-tauri
@@ -73,11 +71,20 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
-      - run: cargo install cargo-audit --locked --version 0.22.2
-      - run: cargo audit
+      - name: Instalar Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Instalar cargo-audit (release de RustSec)
+        env:
+          VERSION: 0.23.0
+          SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+        run: |
+          name="cargo-audit-x86_64-unknown-linux-musl-v$VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfL --proto '=https' --retry 3 -o "$name.tgz" "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$VERSION/$name.tgz"
+          echo "$SHA256  $name.tgz" | sha256sum -c -
+          tar -xzf "$name.tgz"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+      - run: cargo-audit audit
         working-directory: src-tauri
 
   smoke:
@@ -99,9 +106,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+      - name: Instalar Rust (rust-toolchain.toml)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: src-tauri
@@ -292,9 +298,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
-        with:
-          toolchain: stable
+      - name: Instalar Rust (rust-toolchain.toml)
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: src-tauri
