@@ -31,7 +31,7 @@
   },
   "home": {
     "offline": "No se pudo actualizar la lista de eventos. Se muestra la última guardada.",
-    "running": "Jugando ahora",
+    "running": "Jugando",
     "news": "Noticias",
     "noNews": "Todavía no hay noticias.",
     "noEventsTitle": "Sin eventos",
@@ -54,6 +54,7 @@
     "checking": "Comprobando...",
     "installing": "Instalando...",
     "launching": "Iniciando...",
+    "cancelling": "Cancelando...",
     "running": "Detener",
     "ended": "Evento terminado",
     "noAccount": "Añade una cuenta",
@@ -68,11 +69,14 @@
     "checking": "Comprobando",
     "java": "Preparando Java",
     "pack": "Descargando el pack",
-    "minecraft": "Instalando Minecraft",
+    "minecraft": "Descargando Minecraft",
     "mods": "Descargando mods",
+    "privateMods": "Descargando mods privados",
     "integrity": "Verificando archivos",
     "launching": "Abriendo el juego",
-    "minecraftLoader": "Instalando Minecraft y {loader}"
+    "cancelling": "Terminando el paso actual",
+    "minecraftLoader": "Descargando Minecraft y {loader}",
+    "loader": "Instalando {loader}"
   },
   "accounts": {
     "title": "Cuentas",

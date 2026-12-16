@@ -127,9 +127,12 @@ export type ProgressStep =
   | 'java'
   | 'pack'
   | 'minecraft'
+  | 'loader'
   | 'mods'
+  | 'privateMods'
   | 'integrity'
   | 'launching'
+  | 'cancelling'
 
 export interface ProgressPayload {
   eventId: string

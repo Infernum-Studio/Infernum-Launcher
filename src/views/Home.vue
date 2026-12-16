@@ -44,7 +44,7 @@ const accent = computed(() => {
 
 const isThisEvent = computed(() => !!event.value && launch.eventId === event.value.id)
 const phase = computed(() => (isThisEvent.value ? launch.phase : 'idle'))
-const busy = computed(() => ['checking', 'installing', 'launching'].includes(phase.value))
+const busy = computed(() => ['checking', 'installing', 'launching', 'cancelling'].includes(phase.value))
 const playLabel = computed(() => {
   if (event.value?.status === 'ended') return 'play.ended'
   if (!accounts.active) return 'play.noAccount'
@@ -53,6 +53,7 @@ const playLabel = computed(() => {
     checking: 'play.checking',
     installing: 'play.installing',
     launching: 'play.launching',
+    cancelling: 'play.cancelling',
     running: 'play.running',
   }[phase.value]
 })
@@ -62,7 +63,8 @@ const playDisabled = computed(
     event.value.status === 'ended' ||
     !accounts.active ||
     (launch.phase !== 'idle' && !isThisEvent.value) ||
-    phase.value === 'launching',
+    phase.value === 'launching' ||
+    phase.value === 'cancelling',
 )
 const lowRam = computed(() => {
   const min = event.value?.ram?.minMb
@@ -72,7 +74,7 @@ const lowRam = computed(() => {
 const stepText = computed(() =>
   launch.step === 'minecraft' && launch.detail
     ? t('progress.minecraftLoader', { loader: launch.detail })
-    : t(`progress.${launch.step}`),
+    : t(`progress.${launch.step}`, { loader: launch.detail }),
 )
 const error = computed(() => (!launch.eventId || isThisEvent.value ? launch.error : null))
 
@@ -139,7 +141,7 @@ function stopGame() {
             <span v-if="launch.percent !== null" class="tabular-nums">{{ Math.floor(launch.percent) }}%</span>
           </div>
           <div class="h-[3px] max-w-xs overflow-hidden rounded-full bg-white/10">
-            <div v-if="launch.percent !== null" class="h-full rounded-full bg-ember transition-[width] duration-150 ease-linear" :style="{ width: `${launch.percent}%` }" />
+            <div v-if="launch.percent !== null" :key="launch.step" class="h-full rounded-full bg-ember transition-[width] duration-150 ease-linear" :style="{ width: `${launch.percent}%` }" />
             <div v-else class="indeterminate h-full w-1/4 rounded-full bg-ember" />
           </div>
         </template>

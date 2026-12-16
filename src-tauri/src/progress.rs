@@ -13,9 +13,12 @@ pub enum Step {
     Java,
     Pack,
     Minecraft,
+    Loader,
     Mods,
+    PrivateMods,
     Integrity,
     Launching,
+    Cancelling,
 }
 
 #[derive(Debug, Clone, Serialize)]

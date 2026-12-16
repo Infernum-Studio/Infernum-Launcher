@@ -10,7 +10,7 @@ import {
 } from '@/api/tauri'
 import { useDiscordStore } from './discord'
 
-export type PlayPhase = 'idle' | 'checking' | 'installing' | 'launching' | 'running'
+export type PlayPhase = 'idle' | 'checking' | 'installing' | 'launching' | 'cancelling' | 'running'
 
 export function phaseForStep(step: ProgressStep): PlayPhase {
   switch (step) {
@@ -18,6 +18,8 @@ export function phaseForStep(step: ProgressStep): PlayPhase {
       return 'checking'
     case 'launching':
       return 'launching'
+    case 'cancelling':
+      return 'cancelling'
     default:
       return 'installing'
   }

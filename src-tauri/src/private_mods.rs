@@ -188,7 +188,7 @@ async fn sync_from(
             cancel,
             |n| {
                 done += n;
-                reporter.fraction(Step::Mods, done, total);
+                reporter.fraction(Step::PrivateMods, done, total);
             },
         )
         .await?;

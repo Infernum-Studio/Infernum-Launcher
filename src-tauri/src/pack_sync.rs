@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use futures::{StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
-use theseus::install::InstallJobStatus;
+use theseus::install::{InstallJobStatus, InstallPhaseId, InstallProgress};
 use theseus::prelude::*;
 use tokio_util::sync::CancellationToken;
 
@@ -287,6 +287,7 @@ pub async fn sync(
         ensure_instance(paths, &event.id, &mut state, &versions, reporter, cancel).await?;
     let game_dir = theseus::instance::get_full_path(&instance_id).await?;
 
+    reporter.step(Step::Integrity);
     let managed_files = sync_files(&game_dir, pack, &state.files, reporter, cancel).await?;
 
     if state.pack_version.as_deref() != Some(event.pack_version.as_str()) {
@@ -427,7 +428,7 @@ async fn fetch_mrpack(
             cancel,
             |n| {
                 let d = done.fetch_add(n, Ordering::Relaxed) + n;
-                reporter.emit(Step::Pack, None, Some(format!("{} KB", d / 1024)));
+                reporter.fraction(Step::Pack, d, event.pack_size.unwrap_or(0));
             },
         )
         .await?;
@@ -619,6 +620,22 @@ async fn find_instance(
     }
 }
 
+fn install_progress(
+    phase: InstallPhaseId,
+    progress: Option<&InstallProgress>,
+) -> (Step, Option<f32>) {
+    match phase {
+        InstallPhaseId::DownloadingMinecraft => (
+            Step::Minecraft,
+            progress
+                .filter(|p| p.total > 0)
+                .map(|p| p.current as f32 * 100.0 / p.total as f32),
+        ),
+        InstallPhaseId::RunningLoaderProcessors => (Step::Loader, None),
+        _ => (Step::Minecraft, None),
+    }
+}
+
 async fn wait_for_job(
     job_id: &str,
     reporter: &Reporter,
@@ -630,13 +647,14 @@ async fn wait_for_job(
         .map_err(|_| AppError::new("launcher_core", format!("bad job id {job_id}")))?;
     let mut last_progress = None;
     let mut last_change = Instant::now();
+    let mut cancelling = false;
     loop {
         let snap = theseus::install::get_job(job_id).await?;
         match snap.status {
             InstallJobStatus::Queued | InstallJobStatus::Running => {
-                if cancel.is_cancelled() {
+                if cancel.is_cancelled() && !cancelling {
+                    cancelling = true;
                     let _ = theseus::install::cancel_job(job_id).await;
-                    return Err(AppError::cancelled());
                 }
                 let progress = snap.progress.as_ref().map(|p| (p.current, p.total));
                 if progress != last_progress {
@@ -652,18 +670,19 @@ async fn wait_for_job(
                         loader,
                     ));
                 }
-                let percent = snap
-                    .progress
-                    .as_ref()
-                    .filter(|p| p.total > 0)
-                    .map(|p| p.current as f32 * 100.0 / p.total as f32);
-                reporter.emit(Step::Minecraft, percent, loader.map(String::from));
+                let (step, percent) = if cancelling {
+                    (Step::Cancelling, None)
+                } else {
+                    install_progress(snap.phase, snap.progress.as_ref())
+                };
+                reporter.emit(step, percent, loader.map(String::from));
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
             InstallJobStatus::Succeeded => return Ok(snap.instance_id),
             InstallJobStatus::Canceled => {
                 return Err(AppError::new("cancelled", "install was cancelled"));
             }
+            _ if cancelling => return Err(AppError::cancelled()),
             status => {
                 let detail = snap
                     .error
@@ -690,6 +709,28 @@ fn install_failed(message: String, loader: Option<&str>) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_minecraft_download_has_a_percent() {
+        let counter = |current, total| InstallProgress {
+            current,
+            total,
+            secondary: None,
+        };
+        let shown = |phase, current, total| install_progress(phase, Some(&counter(current, total)));
+        assert_eq!(
+            shown(InstallPhaseId::PreparingJava, 4, 4),
+            (Step::Minecraft, None)
+        );
+        assert_eq!(
+            shown(InstallPhaseId::DownloadingMinecraft, 30, 120),
+            (Step::Minecraft, Some(25.0))
+        );
+        assert_eq!(
+            shown(InstallPhaseId::RunningLoaderProcessors, 2, 3),
+            (Step::Loader, None)
+        );
+    }
 
     fn event(pack_url: String, sha512: &str) -> Event {
         serde_json::from_value(serde_json::json!({
