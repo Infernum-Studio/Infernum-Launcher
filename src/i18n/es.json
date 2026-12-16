@@ -78,7 +78,7 @@
     "privateMods": "Descargando mods privados",
     "integrity": "Verificando archivos",
     "launching": "Abriendo el juego",
-    "cancelling": "Terminando el paso actual",
+    "cancelling": "Terminando la fase actual",
     "minecraftLoader": "Descargando Minecraft y {loader}",
     "loader": "Instalando {loader}"
   },

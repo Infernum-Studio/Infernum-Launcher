@@ -141,6 +141,7 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
         }
     }
 
+    check_cancel(&cancel)?;
     reporter.step(Step::Launching);
     apply_launch_overrides(&outcome.instance_id, &settings, &java_exe).await?;
     let quick_play = theseus::instance::QuickPlayType::None;
