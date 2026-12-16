@@ -78,20 +78,26 @@ const stepText = computed(() =>
 )
 const error = computed(() => (!launch.eventId || isThisEvent.value ? launch.error : null))
 
-const confirmStop = ref(false)
+const confirming = ref<'installing' | 'running' | null>(null)
 watch(phase, (p) => {
-  if (p !== 'running') confirmStop.value = false
+  if (p !== confirming.value) confirming.value = null
 })
+const confirmText = computed(() =>
+  confirming.value === 'installing'
+    ? { title: 'play.cancelTitle', body: 'play.cancelBody', confirm: 'play.cancelConfirm', close: 'play.cancelKeep' }
+    : { title: 'play.stopTitle', body: 'play.stopBody', confirm: 'play.stopConfirm', close: 'common.cancel' },
+)
 
 function play() {
   if (!event.value) return
   if (phase.value === 'idle') launch.play(event.value.id)
-  else if (phase.value === 'running') confirmStop.value = true
+  else if (phase.value === 'installing' || phase.value === 'running') confirming.value = phase.value
   else launch.stop().catch(errors.report)
 }
 
-function stopGame() {
-  confirmStop.value = false
+function confirmStop() {
+  if (!confirming.value) return
+  confirming.value = null
   launch.stop().catch(errors.report)
 }
 
@@ -173,10 +179,10 @@ function stopGame() {
 
     <ErrorDialog :error="error" @close="launch.error = null" />
     <DiscordRequiredDialog />
-    <Modal :open="confirmStop" :title="$t('play.stopTitle')" :close-label="$t('common.cancel')" @close="confirmStop = false">
-      <p class="text-sm text-muted">{{ $t('play.stopBody') }}</p>
+    <Modal :open="confirming !== null" :title="$t(confirmText.title)" :close-label="$t(confirmText.close)" @close="confirming = null">
+      <p class="text-sm text-muted">{{ $t(confirmText.body) }}</p>
       <template #actions>
-        <button class="btn-danger" @click="stopGame">{{ $t('play.stopConfirm') }}</button>
+        <button class="btn-danger" @click="confirmStop">{{ $t(confirmText.confirm) }}</button>
       </template>
     </Modal>
   </div>

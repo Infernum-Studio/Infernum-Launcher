@@ -61,6 +61,10 @@
     "stopTitle": "¿Detener el juego?",
     "stopBody": "Minecraft se cerrará al instante.",
     "stopConfirm": "Detener el juego",
+    "cancelTitle": "¿Cancelar la instalación?",
+    "cancelBody": "Podrás volver a instalarlo cuando quieras.",
+    "cancelConfirm": "Cancelar la instalación",
+    "cancelKeep": "Seguir instalando",
     "discordTitle": "Inicia sesión con Discord",
     "discordBody": "Este evento está en pruebas. Inicia sesión con Discord para comprobar que eres un beta tester.",
     "discordExpired": "Tu sesión de Discord ya no es válida. Vuelve a iniciar sesión para jugar este evento."
