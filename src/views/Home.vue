@@ -274,14 +274,21 @@ function stopGame() {
   border-radius: 50%;
   border: 2px solid rgb(255 255 255 / 0.25);
   border-top-color: currentColor;
+  transform: rotate(var(--spin));
   animation: spin 0.8s linear infinite;
 }
 .indeterminate {
   animation: slide 1.2s ease-in-out infinite;
 }
+
+@property --spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
 @keyframes spin {
   to {
-    transform: rotate(360deg);
+    --spin: 360deg;
   }
 }
 @keyframes slide {
