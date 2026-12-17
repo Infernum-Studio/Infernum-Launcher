@@ -306,7 +306,7 @@ async fn game_dir(state: &AppState, event_id: &str) -> AppResult<std::path::Path
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FolderKind {
-    Game,
+    Instances,
     Logs,
     Screenshots,
     Quarantine,
@@ -326,7 +326,7 @@ pub async fn open_folder(
             .ok_or_else(|| AppError::new("invalid_input", "event id required"))
     };
     let path = match kind {
-        FolderKind::Game => game_dir(&state, &event_id()?).await?,
+        FolderKind::Instances => state.paths.instances_dir(),
         FolderKind::Logs => game_dir(&state, &event_id()?).await?.join("logs"),
         FolderKind::Screenshots => game_dir(&state, &event_id()?).await?.join("screenshots"),
         FolderKind::Quarantine => state.paths.quarantine_dir(&event_id()?),

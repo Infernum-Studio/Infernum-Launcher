@@ -92,10 +92,8 @@ async function saveJvmArgs() {
 
       <SettingRow :title="$t('settings.folders')">
         <div class="flex flex-wrap gap-2">
-          <template v-if="events.selected">
-            <button class="btn-ghost" @click="api.openFolder('game', events.selected.id).catch(errors.report)">{{ $t('event.openGameFolder') }}</button>
-            <button class="btn-ghost" @click="api.openFolder('logs', events.selected.id).catch(errors.report)">{{ $t('event.openLogs') }}</button>
-          </template>
+          <button class="btn-ghost" @click="api.openFolder('instances').catch(errors.report)">{{ $t('event.openGameFolder') }}</button>
+          <button v-if="events.selected" class="btn-ghost" @click="api.openFolder('logs', events.selected.id).catch(errors.report)">{{ $t('event.openLogs') }}</button>
           <button class="btn-ghost" @click="api.openFolder('launcherLogs').catch(errors.report)">{{ $t('settings.launcherLogs') }}</button>
         </div>
       </SettingRow>

@@ -96,7 +96,7 @@ export type DiscordLoginOutcome =
   | { status: 'loggedIn'; session: DiscordSession }
   | { status: 'cancelled' | 'denied' | 'timedOut' | 'replaced' }
 
-export type FolderKind = 'game' | 'logs' | 'screenshots' | 'quarantine' | 'launcherLogs'
+export type FolderKind = 'instances' | 'logs' | 'screenshots' | 'quarantine' | 'launcherLogs'
 
 export const api = {
   settingsGet: () => call<Settings>('settings_get'),
