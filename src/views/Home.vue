@@ -133,16 +133,16 @@ function confirmStop() {
         </div>
       </section>
 
-      <section v-if="accounts.active && skin.skin" class="relative flex w-[300px] shrink-0 items-end justify-center">
+      <section v-if="accounts.active && skin.skin" class="relative flex w-[300px] shrink-0 items-end justify-center max-[960px]:hidden">
         <div class="pedestal" />
         <SkinViewer :data-url="skin.skin.dataUrl" :slim="skin.skin.slim" :width="260" :height="390" class="relative" />
       </section>
     </div>
 
-    <footer class="relative z-20 grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-[9%]">
-      <div class="min-w-0 pr-6">
+    <footer class="relative z-20 grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-[9%] max-[960px]:h-auto max-[960px]:min-h-[92px] max-[960px]:grid-cols-[auto_1fr] max-[960px]:py-5">
+      <div class="min-w-0 pr-6 max-[960px]:col-span-2 max-[960px]:pr-0">
         <template v-if="isThisEvent && busy && launch.step">
-          <div class="max-w-xs">
+          <div class="max-w-xs max-[960px]:mb-4 max-[960px]:max-w-none">
             <div class="mb-1.5 flex justify-between text-xs">
               <span class="truncate text-muted">{{ stepText }}</span>
               <span v-if="launch.percent !== null" class="tabular-nums">{{ Math.floor(launch.percent) }}%</span>
@@ -154,10 +154,10 @@ function confirmStop() {
             <button class="text-action mt-1.5 block !text-xl" :class="{ invisible: !canCancel }" @click="confirming = 'install'">{{ $t('common.cancel') }}</button>
           </div>
         </template>
-        <p v-else-if="phase === 'running'" class="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
+        <p v-else-if="phase === 'running'" class="flex max-[960px]:mb-4 items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
           <span class="h-1.5 w-1.5 rounded-full bg-ok" />{{ $t('home.running') }}
         </p>
-        <p v-else-if="event && events.offline" class="max-w-xs text-xs text-faint">{{ $t('home.offline') }}</p>
+        <p v-else-if="event && events.offline" class="max-w-xs text-xs max-[960px]:mb-4 text-faint">{{ $t('home.offline') }}</p>
       </div>
 
       <button class="news flex flex-col items-center gap-1" :class="{ open: newsOpen }" @click="newsOpen = !newsOpen">
@@ -171,14 +171,14 @@ function confirmStop() {
           {{ $t(playLabel) }}
         </button>
       </div>
-    </footer>
 
-    <Transition name="pop">
-      <section v-if="newsOpen" class="glass-strong absolute bottom-[100px] left-1/2 z-30 w-[min(520px,calc(100%-4rem))] -translate-x-1/2 rounded-2xl p-6">
-        <h2 class="font-display text-2xl font-bold uppercase">{{ $t('home.news') }}</h2>
-        <p class="mt-2 text-sm text-muted">{{ $t('home.noNews') }}</p>
-      </section>
-    </Transition>
+      <Transition name="pop">
+        <section v-if="newsOpen" class="glass-strong absolute bottom-full left-1/2 z-30 mb-2 w-[min(520px,calc(100%-4rem))] -translate-x-1/2 rounded-2xl p-6">
+          <h2 class="font-display text-2xl font-bold uppercase">{{ $t('home.news') }}</h2>
+          <p class="mt-2 text-sm text-muted">{{ $t('home.noNews') }}</p>
+        </section>
+      </Transition>
+    </footer>
 
     <ErrorDialog :error="error" @close="launch.error = null" />
     <DiscordRequiredDialog />

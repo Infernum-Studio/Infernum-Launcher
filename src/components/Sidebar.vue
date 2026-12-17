@@ -39,7 +39,7 @@ const links = [
 </script>
 
 <template>
-  <aside class="glass relative z-10 m-2.5 mr-0 flex w-[200px] shrink-0 flex-col rounded-2xl px-2.5 pt-5 pb-2.5">
+  <aside class="glass relative z-10 m-2.5 mr-0 flex w-[200px] shrink-0 max-[960px]:w-[172px] flex-col rounded-2xl px-2.5 pt-5 pb-2.5">
     <div class="px-3 pb-8" data-tauri-drag-region>
       <div class="pointer-events-none font-display text-[26px] leading-none font-extrabold tracking-[0.06em]">INFERNUM</div>
       <div class="pointer-events-none mt-1 text-[11px] font-semibold tracking-[0.34em] text-muted">LAUNCHER</div>

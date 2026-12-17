@@ -16,8 +16,8 @@
         "title": "Infernum Launcher",
         "width": 1100,
         "height": 680,
-        "minWidth": 960,
-        "minHeight": 600,
+        "minWidth": 620,
+        "minHeight": 500,
         "decorations": false,
         "center": true
       }
