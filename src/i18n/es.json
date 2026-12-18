@@ -21,14 +21,12 @@
     "close": "Cerrar"
   },
   "welcome": {
-    "account": "Cuenta",
-    "ram": "Memoria",
     "title": "Te damos la bienvenida",
     "accountHint": "Elige la cuenta con la que vas a jugar. Puedes cambiarla más tarde.",
     "hello": "Hola, {name}",
     "changeAccount": "Usar otra cuenta",
     "keepAccount": "Seguir con {name}",
-    "noPremium": "No premium",
+    "noPremium": "¿No tienes Minecraft comprado? Usa una cuenta no premium",
     "needAccount": "Añade una cuenta para continuar",
     "ramTitle": "Memoria para el juego",
     "ramHint": "Recomendado: 2 GB o más. Puedes cambiarlo luego en Ajustes.",

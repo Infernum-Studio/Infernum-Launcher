@@ -22,8 +22,7 @@ const errors = useErrorsStore()
 const skin = useSkinStore()
 const { locale, t } = useI18n()
 
-const steps = ['account', 'ram'] as const
-const step = ref<(typeof steps)[number]>('account')
+const step = ref<'account' | 'ram'>('account')
 const nextButton = ref<HTMLButtonElement | null>(null)
 
 const silhouette = (() => {
@@ -116,6 +115,7 @@ async function next() {
   <div class="welcome flex h-full flex-col">
     <header class="px-[9%] pt-8" data-tauri-drag-region>
       <div class="pointer-events-none font-display text-[26px] leading-none font-extrabold tracking-[0.06em]">INFERNUM</div>
+      <div class="pointer-events-none mt-1 text-[11px] font-semibold tracking-[0.34em] text-muted">LAUNCHER</div>
     </header>
 
     <div ref="body" class="flex min-h-0 flex-1 overflow-y-auto">
@@ -160,15 +160,10 @@ async function next() {
       <SkinStage v-if="skinHeight >= 300" :data-url="model.dataUrl" :slim="model.slim" :height="skinHeight" class="max-[760px]:hidden" />
     </div>
 
-    <footer class="grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-[9%]">
+    <footer class="flex h-[92px] shrink-0 items-center justify-between px-[9%]">
       <div>
         <button v-if="step === 'ram'" class="text-action" @click="step = 'account'">{{ $t('common.back') }}</button>
       </div>
-      <ol class="flex gap-6 text-sm font-semibold">
-        <li v-for="s in steps" :key="s" class="transition-colors" :class="s === step ? 'text-ember' : 'text-muted'" :aria-current="s === step ? 'step' : undefined">
-          {{ $t(`welcome.${s}`) }}
-        </li>
-      </ol>
       <div class="flex items-center justify-end gap-5">
         <p v-if="!accounts.active" id="next-hint" class="text-sm whitespace-nowrap text-muted max-[1000px]:hidden">{{ $t('welcome.needAccount') }}</p>
         <button
