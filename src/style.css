@@ -149,6 +149,45 @@ canvas {
   }
 }
 
+.text-action {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text);
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
+  transition: color 0.12s;
+}
+.text-action:hover {
+  color: var(--color-ember-soft);
+}
+.play {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-display);
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
+  transition: color 0.12s, transform 0.08s;
+}
+.play:hover:not(:disabled) {
+  color: var(--color-ember-soft);
+}
+.play:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.play:disabled {
+  cursor: not-allowed;
+  color: rgb(246 238 235 / 0.4);
+  text-shadow: none;
+}
+
 .range {
   -webkit-appearance: none;
   appearance: none;

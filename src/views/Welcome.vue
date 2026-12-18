@@ -1,101 +1,223 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import RamSlider from '@/components/RamSlider.vue'
 import AccountForm from '@/components/AccountForm.vue'
 import MicrosoftLogin from '@/components/MicrosoftLogin.vue'
+import SkinStage from '@/components/SkinStage.vue'
 import { useSettingsStore } from '@/stores/settings'
 import { useAccountsStore } from '@/stores/accounts'
+import { useEventsStore } from '@/stores/events'
 import { useErrorsStore } from '@/stores/errors'
+import { useSkinStore } from '@/stores/skin'
+import { eventName } from '@/api/tauri'
+import { gb } from '@/format'
 
 const router = useRouter()
 const settings = useSettingsStore()
 const accounts = useAccountsStore()
+const events = useEventsStore()
 const errors = useErrorsStore()
-const step = ref(0)
-const ram = ref(settings.settings?.ramMb ?? 2048)
-const steps = ['ram', 'account', 'done'] as const
-const current = computed(() => steps[step.value])
+const skin = useSkinStore()
+const { locale, t } = useI18n()
 
-async function saveRam() {
-  try {
-    await settings.update({ ramMb: ram.value })
-    step.value++
-  } catch (err) {
-    errors.report(err)
+const steps = ['account', 'ram'] as const
+const step = ref<(typeof steps)[number]>('account')
+const nextButton = ref<HTMLButtonElement | null>(null)
+
+const silhouette = (() => {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 64
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    ctx.fillStyle = '#1c1213'
+    ctx.fillRect(0, 0, 64, 64)
   }
+  return canvas.toDataURL()
+})()
+const model = computed(() => (accounts.active && skin.skin) || { dataUrl: silhouette, slim: false })
+
+const body = ref<HTMLElement | null>(null)
+const skinHeight = ref(0)
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  observer = new ResizeObserver(([entry]) => {
+    skinHeight.value = Math.round(Math.min(760, entry.contentRect.height - 24))
+  })
+  if (body.value) observer.observe(body.value)
+})
+onBeforeUnmount(() => observer?.disconnect())
+
+const ram = ref(settings.settings?.ramMb ?? 2048)
+let ramTouched = false
+const ramModel = computed({
+  get: () => ram.value,
+  set: (mb: number) => {
+    ramTouched = true
+    ram.value = mb
+  },
+})
+const recommended = computed(() => events.selected?.ram?.recommendedMb ?? null)
+watch(
+  recommended,
+  (mb) => {
+    const max = settings.system?.maxRamMb
+    if (mb && max && !ramTouched) ram.value = Math.max(ram.value, Math.min(mb, max))
+  },
+  { immediate: true },
+)
+const ramHint = computed(() => {
+  const name = events.selected && eventName(events.selected, locale.value)
+  return recommended.value && name
+    ? t('welcome.ramEvent', { event: name, gb: gb(recommended.value) })
+    : t('welcome.ramHint')
+})
+
+const choosing = ref(false)
+const showForm = computed(() => !accounts.active || choosing.value)
+
+function focusForm() {
+  if (choosing.value) document.getElementById('nickname')?.focus()
 }
-async function finish() {
+function keepAccount() {
+  choosing.value = false
+  nextTick(() => nextButton.value?.focus())
+}
+
+watch(
+  () => accounts.accounts,
+  () => {
+    if (!accounts.active) return
+    choosing.value = false
+    nextTick(() => nextButton.value?.focus())
+  },
+)
+
+const saving = ref(false)
+async function next() {
+  if (step.value === 'account') {
+    step.value = 'ram'
+    return
+  }
+  saving.value = true
   try {
-    await settings.update({ onboardingDone: true })
+    await settings.update({ ramMb: ram.value, onboardingDone: true })
     await router.replace('/')
   } catch (err) {
     errors.report(err)
+  } finally {
+    saving.value = false
   }
 }
 </script>
 
 <template>
-  <div class="flex min-h-full items-center justify-center px-8 py-16">
-    <div class="glass-strong w-full max-w-[460px] rounded-3xl p-8">
-      <div class="font-display text-xl font-extrabold tracking-[0.18em]">INFERNUM</div>
-      <div class="mt-6 flex gap-1.5">
-        <span v-for="(_, i) in steps" :key="i" class="h-1 flex-1 rounded-full transition-colors" :class="i <= step ? 'bg-ember' : 'bg-white/10'" />
+  <div class="welcome flex h-full flex-col">
+    <header class="px-[9%] pt-8" data-tauri-drag-region>
+      <div class="pointer-events-none font-display text-[26px] leading-none font-extrabold tracking-[0.06em]">INFERNUM</div>
+    </header>
+
+    <div ref="body" class="flex min-h-0 flex-1 overflow-y-auto">
+      <div class="flex min-w-0 flex-1 flex-col justify-center py-6 pr-6 pl-[9%]">
+        <Transition name="step" mode="out-in" @after-enter="focusForm">
+          <section v-if="step === 'account' && !showForm && accounts.active" key="ready">
+            <h1 class="title hello font-display">{{ $t('welcome.hello', { name: accounts.active.name }) }}</h1>
+            <button class="link mt-5" @click="choosing = true">{{ $t('welcome.changeAccount') }}</button>
+          </section>
+
+          <section v-else-if="step === 'account'" key="account" class="max-w-3xl">
+            <h1 class="title font-display">{{ $t('welcome.title') }}</h1>
+            <p class="mt-5 max-w-sm text-base">{{ $t('welcome.accountHint') }}</p>
+            <div class="mt-6 max-w-sm">
+              <template v-if="settings.system?.msaEnabled">
+                <MicrosoftLogin />
+                <label for="nickname" class="mt-6 mb-2 block text-sm text-muted">{{ $t('welcome.noPremium') }}</label>
+              </template>
+              <AccountForm input-id="nickname" />
+              <button v-if="accounts.active" class="link mt-5" @click="keepAccount">
+                {{ $t('welcome.keepAccount', { name: accounts.active.name }) }}
+              </button>
+            </div>
+          </section>
+
+          <section v-else key="ram" class="max-w-3xl">
+            <h1 class="title font-display">{{ $t('welcome.ramTitle') }}</h1>
+            <p class="mt-5 max-w-sm text-base">{{ ramHint }}</p>
+            <RamSlider
+              v-if="settings.system"
+              v-model="ramModel"
+              large
+              class="mt-8 max-w-md"
+              :min="settings.system.minRamMb"
+              :max="settings.system.maxRamMb"
+              :total="settings.system.totalRamMb"
+            />
+          </section>
+        </Transition>
       </div>
 
-      <Transition name="step" mode="out-in">
-        <section v-if="current === 'ram'" key="ram" class="mt-8">
-          <h1 class="font-display text-3xl font-bold uppercase">{{ $t('welcome.title') }}</h1>
-          <p class="mt-4 text-sm font-semibold">{{ $t('welcome.ramTitle') }}</p>
-          <p class="mt-2 mb-6 text-sm text-muted">{{ $t('welcome.ramHint') }}</p>
-          <RamSlider v-if="settings.system" v-model="ram" :min="settings.system.minRamMb" :max="settings.system.maxRamMb" :total="settings.system.totalRamMb" />
-          <div class="mt-8 flex justify-end">
-            <button class="btn-primary" @click="saveRam">{{ $t('common.next') }}</button>
-          </div>
-        </section>
-
-        <section v-else-if="current === 'account'" key="account" class="mt-8">
-          <h1 class="mb-6 font-display text-3xl font-bold uppercase">{{ $t('welcome.accountTitle') }}</h1>
-          <div v-if="accounts.active" class="flex items-center justify-between rounded-xl border border-ember/40 bg-accent/10 px-4 py-3 text-sm">
-            <span class="font-semibold">{{ accounts.active.name }}</span>
-            <span class="text-xs text-muted">{{ $t(`accounts.${accounts.active.kind}`) }}</span>
-          </div>
-          <template v-else>
-            <MicrosoftLogin v-if="settings.system?.msaEnabled" @added="step++" />
-            <div v-if="settings.system?.msaEnabled" class="my-5 flex items-center gap-3 text-[11px] text-faint uppercase">
-              <span class="h-px flex-1 bg-white/10" />{{ $t('accounts.orOffline') }}<span class="h-px flex-1 bg-white/10" />
-            </div>
-            <AccountForm @added="step++" />
-          </template>
-          <div class="mt-8 flex justify-between">
-            <button class="btn-ghost" @click="step--">{{ $t('common.back') }}</button>
-            <button class="btn-primary" :disabled="!accounts.active" @click="step++">{{ $t('common.next') }}</button>
-          </div>
-        </section>
-
-        <section v-else key="done" class="mt-8">
-          <h1 class="font-display text-3xl font-bold uppercase">{{ $t('welcome.doneTitle') }}</h1>
-          <p class="mt-2 text-sm text-muted">{{ $t('welcome.doneHint') }}</p>
-          <div class="mt-8 flex justify-end">
-            <button class="btn-primary" @click="finish">{{ $t('common.finish') }}</button>
-          </div>
-        </section>
-      </Transition>
+      <SkinStage v-if="skinHeight >= 300" :data-url="model.dataUrl" :slim="model.slim" :height="skinHeight" class="max-[760px]:hidden" />
     </div>
+
+    <footer class="grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-[9%]">
+      <div>
+        <button v-if="step === 'ram'" class="text-action" @click="step = 'account'">{{ $t('common.back') }}</button>
+      </div>
+      <ol class="flex gap-6 text-sm font-semibold">
+        <li v-for="s in steps" :key="s" class="transition-colors" :class="s === step ? 'text-ember' : 'text-muted'" :aria-current="s === step ? 'step' : undefined">
+          {{ $t(`welcome.${s}`) }}
+        </li>
+      </ol>
+      <div class="flex items-center justify-end gap-5">
+        <p v-if="!accounts.active" id="next-hint" class="text-sm whitespace-nowrap text-muted max-[1000px]:hidden">{{ $t('welcome.needAccount') }}</p>
+        <button
+          ref="nextButton"
+          class="play"
+          :disabled="!accounts.active || saving"
+          :aria-describedby="accounts.active ? undefined : 'next-hint'"
+          @click="next"
+        >
+          {{ $t(step === 'ram' ? 'welcome.start' : 'common.next') }}
+        </button>
+      </div>
+    </footer>
   </div>
 </template>
 
 <style scoped>
+.welcome {
+  --color-muted: rgb(246 238 235 / 0.75);
+  --color-faint: rgb(246 238 235 / 0.62);
+}
+.title {
+  font-size: clamp(3rem, 6.5vw, 7rem);
+  font-weight: 800;
+  line-height: 0.95;
+  text-transform: uppercase;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.hello {
+  font-size: clamp(2.25rem, 5vw, 6rem);
+  line-height: 1.05;
+}
+.link {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-muted);
+  text-underline-offset: 4px;
+}
+.link:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}
 .step-enter-active,
 .step-leave-active {
-  transition: opacity 0.16s, transform 0.16s;
+  transition: opacity 0.16s ease;
 }
-.step-enter-from {
-  opacity: 0;
-  transform: translateX(10px);
-}
+.step-enter-from,
 .step-leave-to {
   opacity: 0;
-  transform: translateX(-10px);
 }
 </style>

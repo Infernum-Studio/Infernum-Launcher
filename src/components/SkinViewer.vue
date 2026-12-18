@@ -22,7 +22,7 @@ onMounted(() => {
       zoom: 0.85,
       fov: 45,
     })
-    viewer.animation = new IdleAnimation()
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) viewer.animation = new IdleAnimation()
     viewer.controls.enableZoom = false
     viewer.controls.enablePan = false
     viewer.camera.position.x = -20
@@ -34,6 +34,10 @@ onMounted(() => {
 })
 
 watch(() => [props.dataUrl, props.slim], load)
+watch(
+  () => [props.width, props.height] as const,
+  ([width, height]) => viewer?.setSize(width ?? 260, height ?? 380),
+)
 onBeforeUnmount(() => viewer?.dispose())
 </script>
 

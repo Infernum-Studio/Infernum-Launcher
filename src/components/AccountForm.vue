@@ -4,6 +4,7 @@ import { isValidNickname, useAccountsStore } from '@/stores/accounts'
 import { errorKey } from '@/i18n'
 import { toAppError } from '@/api/tauri'
 
+defineProps<{ inputId?: string }>()
 const emit = defineEmits<{ added: [] }>()
 const accounts = useAccountsStore()
 const name = ref('')
@@ -27,6 +28,7 @@ async function submit() {
   <form @submit.prevent="submit">
     <div class="flex gap-2">
       <input
+        :id="inputId"
         v-model="name"
         class="field"
         maxlength="16"

@@ -39,7 +39,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <AppBackdrop :dim-bottom="route.name === 'home' || route.name === 'event'" />
+  <AppBackdrop :dim-bottom="route.name === 'home' || route.name === 'event' || route.name === 'welcome'" />
   <div class="relative z-10 flex h-full">
     <Sidebar v-if="ready && settings.settings?.onboardingDone" />
     <div class="relative flex min-w-0 flex-1 flex-col">

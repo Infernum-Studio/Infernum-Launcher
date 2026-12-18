@@ -2,7 +2,6 @@
   "common": {
     "next": "Siguiente",
     "back": "Atrás",
-    "finish": "Terminar",
     "close": "Cerrar",
     "save": "Guardar",
     "remove": "Quitar",
@@ -22,12 +21,19 @@
     "close": "Cerrar"
   },
   "welcome": {
-    "title": "Te damos la bienvenida a Infernum Launcher",
+    "account": "Cuenta",
+    "ram": "Memoria",
+    "title": "Te damos la bienvenida",
+    "accountHint": "Elige la cuenta con la que vas a jugar. Puedes cambiarla más tarde.",
+    "hello": "Hola, {name}",
+    "changeAccount": "Usar otra cuenta",
+    "keepAccount": "Seguir con {name}",
+    "noPremium": "No premium",
+    "needAccount": "Añade una cuenta para continuar",
     "ramTitle": "Memoria para el juego",
     "ramHint": "Recomendado: 2 GB o más. Puedes cambiarlo luego en Ajustes.",
-    "accountTitle": "Tu cuenta de Minecraft",
-    "doneTitle": "Ya puedes jugar",
-    "doneHint": "Elige un evento y pulsa Jugar."
+    "ramEvent": "{event} recomienda {gb} GB. Puedes cambiarlo luego en Ajustes.",
+    "start": "Empezar"
   },
   "home": {
     "offline": "No se pudo actualizar la lista de eventos. Se muestra la última guardada.",
@@ -92,7 +98,6 @@
     "offline": "No premium",
     "microsoft": "Microsoft",
     "loginMicrosoft": "Iniciar sesión con Microsoft",
-    "orOffline": "o usa una cuenta no premium",
     "microsoftTitle": "Cuenta de Microsoft",
     "offlineTitle": "No premium",
     "signOut": "Cerrar sesión",

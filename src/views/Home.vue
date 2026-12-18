@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ChevronUp } from '@lucide/vue'
-import SkinViewer from '@/components/SkinViewer.vue'
+import SkinStage from '@/components/SkinStage.vue'
 import ErrorDialog from '@/components/ErrorDialog.vue'
 import DiscordRequiredDialog from '@/components/DiscordRequiredDialog.vue'
 import Modal from '@/components/Modal.vue'
@@ -133,10 +133,7 @@ function confirmStop() {
         </div>
       </section>
 
-      <section v-if="accounts.active && skin.skin" class="relative flex w-[300px] shrink-0 items-end justify-center max-[960px]:hidden">
-        <div class="pedestal" />
-        <SkinViewer :data-url="skin.skin.dataUrl" :slim="skin.skin.slim" :width="260" :height="390" class="relative" />
-      </section>
+      <SkinStage v-if="accounts.active && skin.skin" :data-url="skin.skin.dataUrl" :slim="skin.skin.slim" class="max-[960px]:hidden" />
     </div>
 
     <footer class="relative z-20 grid h-[92px] shrink-0 grid-cols-[1fr_auto_1fr] items-center px-[9%] max-[960px]:h-auto max-[960px]:min-h-[92px] max-[960px]:grid-cols-[auto_1fr] max-[960px]:py-5">
@@ -207,27 +204,6 @@ function confirmStop() {
   flex-direction: column;
   align-items: center;
 }
-.text-action {
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text);
-  text-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
-  transition: color 0.12s;
-}
-.text-action:hover {
-  color: var(--color-ember-soft);
-}
-.pedestal {
-  position: absolute;
-  bottom: 34px;
-  width: 210px;
-  height: 36px;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--event-accent, var(--color-glow)) 45%, transparent), transparent);
-}
 .news {
   font-size: 13px;
   font-weight: 700;
@@ -247,31 +223,6 @@ function confirmStop() {
 }
 .news.open .chev {
   transform: rotate(180deg);
-}
-.play {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  font-family: var(--font-display);
-  font-size: 2.6rem;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #fff;
-  text-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
-  transition: color 0.12s, transform 0.08s;
-}
-.play:hover:not(:disabled) {
-  color: var(--color-ember-soft);
-}
-.play:active:not(:disabled) {
-  transform: translateY(1px);
-}
-.play:disabled {
-  cursor: not-allowed;
-  color: rgb(246 238 235 / 0.4);
-  text-shadow: none;
 }
 .play.busy:disabled {
   cursor: default;
