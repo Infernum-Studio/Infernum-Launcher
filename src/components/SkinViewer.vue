@@ -7,6 +7,7 @@ const props = defineProps<{ dataUrl: string; slim: boolean; width?: number; heig
 const canvas = ref<HTMLCanvasElement | null>(null)
 const failed = ref(false)
 let viewer: SkinViewer | null = null
+let dragging = false
 
 function load() {
   viewer?.loadSkin(props.dataUrl, { model: props.slim ? 'slim' : 'default' })
@@ -28,6 +29,13 @@ onMounted(() => {
     viewer.camera.position.x = -20
     viewer.camera.lookAt(0, 0, 0)
     load()
+    canvas.value.addEventListener('pointerdown', () => (dragging = true))
+    canvas.value.addEventListener('pointermove', (e) => {
+      if (!dragging || e.buttons) return
+      dragging = false
+      canvas.value?.dispatchEvent(new PointerEvent('pointercancel', { pointerId: e.pointerId }))
+    })
+    canvas.value.addEventListener('pointerup', () => (dragging = false))
   } catch {
     failed.value = true
   }
