@@ -25,10 +25,10 @@
     "accountHint": "Elige la cuenta con la que vas a jugar. Puedes cambiarla más tarde.",
     "hello": "Hola, {name}",
     "changeAccount": "Usar otra cuenta",
-    "keepAccount": "Seguir con {name}",
+    "keepAccount": "Continuar con {name}",
     "noPremium": "¿No tienes Minecraft comprado? Usa una cuenta no premium",
     "needAccount": "Añade una cuenta para continuar",
-    "ramTitle": "Memoria para el juego",
+    "ramTitle": "RAM para Minecraft",
     "ramHint": "Recomendado: 2 GB o más. Puedes cambiarlo luego en Ajustes.",
     "ramEvent": "{event} recomienda {gb} GB. Puedes cambiarlo luego en Ajustes.",
     "start": "Empezar"

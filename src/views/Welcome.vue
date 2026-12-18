@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import RamSlider from '@/components/RamSlider.vue'
 import AccountForm from '@/components/AccountForm.vue'
+import AccountRow from '@/components/AccountRow.vue'
 import MicrosoftLogin from '@/components/MicrosoftLogin.vue'
 import SkinStage from '@/components/SkinStage.vue'
 import { useSettingsStore } from '@/stores/settings'
@@ -85,9 +86,12 @@ function keepAccount() {
 }
 
 watch(
-  () => accounts.accounts,
-  () => {
-    if (!accounts.active) return
+  () => [accounts.activeId, accounts.accounts] as const,
+  ([id, list], [prevId, prevList]) => {
+    const added = list.length > prevList.length
+    const picked = id !== prevId && list.some((a) => a.id === prevId)
+    if (!list.length) choosing.value = false
+    if (!accounts.active || !(added || picked || !prevId)) return
     choosing.value = false
     nextTick(() => nextButton.value?.focus())
   },
@@ -127,17 +131,25 @@ async function next() {
           </section>
 
           <section v-else-if="step === 'account'" key="account" class="max-w-3xl">
-            <h1 class="title font-display">{{ $t('welcome.title') }}</h1>
-            <p class="mt-5 max-w-sm text-base">{{ $t('welcome.accountHint') }}</p>
+            <template v-if="choosing">
+              <h1 class="title hello font-display">{{ $t('accounts.title') }}</h1>
+              <button v-if="accounts.active" class="link mt-3" @click="keepAccount">
+                {{ $t('welcome.keepAccount', { name: accounts.active.name }) }}
+              </button>
+            </template>
+            <template v-else>
+              <h1 class="title font-display">{{ $t('welcome.title') }}</h1>
+              <p class="mt-5 max-w-sm text-base">{{ $t('welcome.accountHint') }}</p>
+            </template>
             <div class="mt-6 max-w-sm">
+              <div v-if="choosing && accounts.accounts.length" class="mb-6 flex flex-col gap-2">
+                <AccountRow v-for="a in accounts.accounts" :key="a.id" :account="a" />
+              </div>
               <template v-if="settings.system?.msaEnabled">
                 <MicrosoftLogin />
                 <label for="nickname" class="mt-6 mb-2 block text-sm text-muted">{{ $t('welcome.noPremium') }}</label>
               </template>
               <AccountForm input-id="nickname" />
-              <button v-if="accounts.active" class="link mt-5" @click="keepAccount">
-                {{ $t('welcome.keepAccount', { name: accounts.active.name }) }}
-              </button>
             </div>
           </section>
 
