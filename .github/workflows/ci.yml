@@ -315,6 +315,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm tauri build --bundles ${{ matrix.bundles }}
+      - name: Paquete de Arch Linux
+        if: runner.os == 'Linux'
+        run: |
+          out=src-tauri/target/release/bundle/arch
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          mkdir -p "$out"
+          sed "s/^pkgver=.*/pkgver=$version/" packaging/arch/PKGBUILD > "$out/PKGBUILD"
+          cp src-tauri/target/release/bundle/deb/*.deb "$out/infernum-launcher_$version.deb"
+          docker run --rm -v "$PWD/$out:/pkg" -w /pkg archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a \
+            bash -c 'useradd -m build && chown -R build /pkg && runuser -u build -- makepkg -d'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: infernum-launcher-${{ runner.os }}
@@ -323,4 +333,5 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/arch/*.pkg.tar.zst
           if-no-files-found: error

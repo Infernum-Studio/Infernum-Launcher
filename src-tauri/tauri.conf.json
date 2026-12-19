@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Infernum Launcher",
-  "version": "1.0.0",
   "identifier": "studio.infernum.launcher",
   "build": {
     "beforeDevCommand": "pnpm dev",
