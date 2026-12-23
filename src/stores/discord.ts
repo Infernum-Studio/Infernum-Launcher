@@ -1,29 +1,39 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { api, type DiscordLoginOutcome, type DiscordSession } from '@/api/tauri'
+import { errorKey } from '@/i18n'
+import { api, toAppError, type DiscordSession } from '@/api/tauri'
 
 export const useDiscordStore = defineStore('discord', () => {
   const session = ref<DiscordSession | null>(null)
   const waiting = ref(false)
   const loaded = ref(false)
+  const problem = ref<string | null>(null)
   let attempt = 0
 
-  async function login(): Promise<DiscordLoginOutcome> {
+
+  async function login() {
     const mine = ++attempt
     waiting.value = true
+    problem.value = null
+    let failed: string | null = null
     try {
       const outcome = await api.discordLogin()
       if (outcome.status === 'loggedIn') session.value = outcome.session
-      return outcome
-    } finally {
-      if (mine === attempt) waiting.value = false
+      else if (outcome.status === 'denied') failed = 'accounts.discordDenied'
+      else if (outcome.status === 'timedOut') failed = 'accounts.discordTimedOut'
+    } catch (err) {
+      failed = errorKey(toAppError(err).code)
     }
+    if (mine !== attempt) return
+    waiting.value = false
+    problem.value = failed
   }
 
   return {
     session,
     waiting,
     loaded,
+    problem,
     login,
     load: async () => {
       try {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 
 type Handler = (payload: unknown) => void
 
@@ -18,12 +19,16 @@ const mocks = vi.hoisted(() => {
       gameStatus: vi.fn(),
       accountSkin: vi.fn(),
       eventsList: vi.fn(),
+      newsList: vi.fn(),
+      playtimeList: vi.fn(),
       discordLogin: vi.fn(),
       discordLogout: vi.fn(),
       discordSession: vi.fn(),
       discordCancelLogin: vi.fn(),
     },
     listenTo: {
+      events: listen('events'),
+      playtime: listen('playtime'),
       progress: listen('progress'),
       started: listen('started'),
       exited: listen('exited'),
@@ -42,6 +47,9 @@ vi.mock('@/api/tauri', async (importOriginal) => ({
 const { useLaunchStore } = await import('./launch')
 const { useErrorsStore } = await import('./errors')
 const { useEventsStore } = await import('./events')
+const { useNewsStore } = await import('./news')
+const { usePlaytimeStore } = await import('./playtime')
+const { playedTime } = await import('@/format')
 const { useSkinStore } = await import('./skin')
 const { useDiscordStore } = await import('./discord')
 
@@ -84,6 +92,121 @@ describe('events store', () => {
     setActivePinia(createPinia())
     events = await loaded([event('b', 'testing'), event('c', 'live')])
     expect(events.selected?.id).toBe('c')
+  })
+})
+
+describe('live updates', () => {
+  const list = (events: unknown[], offline = false) => ({ events, offline })
+
+  it('a refresh replaces the events without a restart', async () => {
+    const events = useEventsStore()
+    mocks.api.eventsList.mockRejectedValue({ code: 'network', message: 'x' })
+    await events.load()
+    expect(events.error?.code).toBe('network')
+
+    mocks.api.eventsList.mockResolvedValue(list([event('a', 'testing')]))
+    await events.refresh()
+    expect(events.error).toBeNull()
+    mocks.api.eventsList.mockResolvedValue(list([event('a', 'live')]))
+    await events.refresh()
+    expect(events.selected?.status).toBe('live')
+
+    mocks.api.eventsList.mockRejectedValue({ code: 'network', message: 'x' })
+    await events.refresh()
+    expect(events.selected?.id).toBe('a')
+  })
+
+  it('takes the changes found by the backend', async () => {
+    vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn() })
+    const events = useEventsStore()
+    await events.keepFresh()
+    mocks.handlers.events!(list([event('a', 'live')], true))
+    expect(events.selected?.id).toBe('a')
+    expect(events.offline).toBe(true)
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('playtime', () => {
+  it('starts with the saved minutes and follows the game', async () => {
+    mocks.api.playtimeList.mockResolvedValue({ hc: 1 })
+    const playtime = usePlaytimeStore()
+    await playtime.load()
+    expect(playtime.minutes).toEqual({ hc: 1 })
+    mocks.handlers.playtime!({ hc: 2 })
+    expect(playtime.minutes).toEqual({ hc: 2 })
+  })
+
+  it('formats hours and minutes', () => {
+    expect([1, 59, 60, 125].map(playedTime)).toEqual(['1 min', '59 min', '1 h', '2 h 5 min'])
+  })
+})
+
+describe('news store', () => {
+  const saved = new Map<string, string>()
+  const withNews = (id: string, newsSha512?: string) =>
+    ({ ...event(id, 'live'), packVersion: '1', newsSha512 }) as Parameters<ReturnType<typeof useNewsStore>['sync']>[0]
+  const item = (id: string) => ({ id, date: '2026-12-22', title: { es: id }, body: {} })
+
+  beforeEach(() => {
+    saved.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => saved.get(k) ?? null,
+      setItem: (k: string, v: string) => saved.set(k, v),
+    })
+  })
+
+  it('reloads only when the published news change', async () => {
+    const news = useNewsStore()
+    mocks.api.newsList.mockResolvedValueOnce([item('a')])
+    await news.sync(withNews('hc', 'v1'))
+    await news.sync(withNews('hc', 'v1'))
+    expect(mocks.api.newsList).toHaveBeenCalledTimes(1)
+    mocks.api.newsList.mockResolvedValueOnce([])
+    await news.sync(withNews('hc', undefined))
+    expect(news.items).toEqual([])
+  })
+
+  it('keeps what it has when a download fails, and retries', async () => {
+    const news = useNewsStore()
+    mocks.api.newsList.mockResolvedValueOnce([item('a')])
+    await news.sync(withNews('hc', 'v1'))
+    mocks.api.newsList.mockRejectedValueOnce({ code: 'network', message: 'x' })
+    await news.sync(withNews('hc', 'v2'))
+    expect(news.failed).toBe(true)
+    expect(news.items).toHaveLength(1)
+    mocks.api.newsList.mockResolvedValueOnce([item('b'), item('a')])
+    await news.sync(withNews('hc', 'v2'))
+    expect(news.failed).toBe(false)
+    expect(news.items).toHaveLength(2)
+  })
+
+  it('drops an answer for an event that is no longer open', async () => {
+    const news = useNewsStore()
+    let finish!: (v: unknown) => void
+    mocks.api.newsList.mockReturnValueOnce(new Promise((r) => (finish = r))).mockResolvedValue([item('b')])
+    const first = news.sync(withNews('one', 'v1'))
+    await news.sync(withNews('two', 'v1'))
+    finish([item('a')])
+    await first
+    expect(news.items.map((n) => n.id)).toEqual(['b'])
+  })
+
+  it('marks new items as unread, but not edited ones', async () => {
+    mocks.api.newsList.mockResolvedValue([item('a')])
+    let news = useNewsStore()
+    await news.sync(withNews('hc', 'v1'))
+    expect(news.unread).toBe(true)
+    news.markSeen()
+    expect(news.unread).toBe(false)
+
+    setActivePinia(createPinia())
+    news = useNewsStore()
+    await news.sync(withNews('hc', 'v2'))
+    expect(news.unread).toBe(false)
+    mocks.api.newsList.mockResolvedValue([item('b'), item('a')])
+    await news.sync(withNews('hc', 'v3'))
+    expect(news.unread).toBe(true)
   })
 })
 
@@ -142,6 +265,35 @@ describe('launch store', () => {
     expect(launch.phase).toBe('idle')
   })
 
+  it('a login started anywhere opens the event that asked for it, once', async () => {
+    const discord = useDiscordStore()
+    const launch = useLaunchStore()
+    let finish!: (v: unknown) => void
+    mocks.api.discordLogin.mockReturnValueOnce(new Promise((r) => (finish = r)))
+    const login = discord.login()
+    mocks.api.play.mockRejectedValueOnce({ code: 'login_required', message: 'x' }).mockResolvedValue(undefined)
+    await launch.play('hc')
+    expect(launch.needsDiscord?.eventId).toBe('hc')
+
+    const session = { user: { id: '1', name: 'tester' }, expiresAt: '2026-11-01T00:00:00Z' }
+    finish({ status: 'loggedIn', session })
+    await login
+    await nextTick()
+    expect(launch.needsDiscord).toBeNull()
+    expect(mocks.api.play.mock.calls).toEqual([['hc'], ['hc']])
+  })
+
+  it('logging in after closing the dialog does not start the game', async () => {
+    const discord = useDiscordStore()
+    const launch = useLaunchStore()
+    mocks.api.play.mockRejectedValueOnce({ code: 'login_required', message: 'x' })
+    await launch.play('hc')
+    launch.needsDiscord = null
+    discord.session = { user: { id: '1', name: 'tester' }, expiresAt: '2026-11-01T00:00:00Z' }
+    await nextTick()
+    expect(mocks.api.play).toHaveBeenCalledOnce()
+  })
+
   it('a session the API rejects stops showing as logged in', async () => {
     const discord = useDiscordStore()
     discord.session = { user: { id: '1', name: 'tester' }, expiresAt: '2026-11-01T00:00:00Z' }
@@ -198,7 +350,7 @@ describe('discord store', () => {
   it('keeps the session after logging in and drops it on logout', async () => {
     const discord = useDiscordStore()
     mocks.api.discordLogin.mockResolvedValueOnce({ status: 'loggedIn', session })
-    expect((await discord.login()).status).toBe('loggedIn')
+    await discord.login()
     expect(discord.session?.user.name).toBe('tester')
     expect(discord.waiting).toBe(false)
 
@@ -228,9 +380,11 @@ describe('discord store', () => {
 
   it('denied, timed out and cancelled logins leave no session', async () => {
     const discord = useDiscordStore()
-    for (const status of ['denied', 'timedOut', 'cancelled'] as const) {
+    const problems = { denied: 'accounts.discordDenied', timedOut: 'accounts.discordTimedOut', cancelled: null }
+    for (const [status, problem] of Object.entries(problems)) {
       mocks.api.discordLogin.mockResolvedValueOnce({ status })
-      expect((await discord.login()).status).toBe(status)
+      await discord.login()
+      expect(discord.problem).toBe(problem)
       expect(discord.session).toBeNull()
       expect(discord.waiting).toBe(false)
     }
@@ -239,7 +393,8 @@ describe('discord store', () => {
   it('a failed login stops waiting and reports the error', async () => {
     const discord = useDiscordStore()
     mocks.api.discordLogin.mockRejectedValueOnce({ code: 'api_unavailable', message: 'x' })
-    await expect(discord.login()).rejects.toMatchObject({ code: 'api_unavailable' })
+    await discord.login()
+    expect(discord.problem).toBe('errors.api_unavailable')
     expect(discord.waiting).toBe(false)
     expect(discord.session).toBeNull()
   })
@@ -267,9 +422,10 @@ describe('discord store', () => {
       .mockReturnValueOnce(new Promise(() => {}))
     const first = discord.login()
     void discord.login()
-    finishFirst({ status: 'replaced' })
+    finishFirst({ status: 'denied' })
     await first
     expect(discord.waiting).toBe(true)
+    expect(discord.problem).toBeNull()
     expect(discord.session).toBeNull()
   })
 })

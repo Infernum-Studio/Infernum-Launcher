@@ -13,17 +13,11 @@ function close() {
   if (discord.waiting) discord.cancel().catch(errors.report)
   launch.needsDiscord = null
 }
-
-function retry() {
-  const pending = launch.needsDiscord
-  launch.needsDiscord = null
-  if (pending) launch.play(pending.eventId)
-}
 </script>
 
 <template>
   <Modal :open="!!launch.needsDiscord" :title="$t('play.discordTitle')" :close-label="$t('common.cancel')" @close="close">
     <p class="mb-5 text-sm text-muted">{{ $t(launch.needsDiscord?.expired ? 'play.discordExpired' : 'play.discordBody') }}</p>
-    <DiscordLogin in-dialog @logged-in="retry" />
+    <DiscordLogin in-dialog />
   </Modal>
 </template>

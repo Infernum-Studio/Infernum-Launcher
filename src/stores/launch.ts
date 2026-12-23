@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import {
   api,
   listenTo,
@@ -35,6 +35,7 @@ export const useLaunchStore = defineStore('launch', () => {
   const quarantined = ref<QuarantinedPayload | null>(null)
   const crashedLog = ref<{ eventId: string; logPath: string } | null>(null)
   const needsDiscord = ref<{ eventId: string; expired: boolean } | null>(null)
+  const discord = useDiscordStore()
   let listening = false
 
   async function listenAll() {
@@ -78,7 +79,6 @@ export const useLaunchStore = defineStore('launch', () => {
     } catch (err) {
       const e = toAppError(err)
       if (e.code === 'login_required') {
-        const discord = useDiscordStore()
         needsDiscord.value = { eventId: id, expired: !!discord.session }
         discord.session = null
       }
@@ -88,6 +88,16 @@ export const useLaunchStore = defineStore('launch', () => {
       percent.value = null
     }
   }
+
+  watch(
+    () => discord.session,
+    (session) => {
+      const pending = needsDiscord.value
+      if (!session || !pending) return
+      needsDiscord.value = null
+      void play(pending.eventId)
+    },
+  )
 
   async function stop() {
     if (phase.value === 'running') return api.killGame()
