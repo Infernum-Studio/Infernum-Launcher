@@ -20,7 +20,16 @@ impl Paths {
         self.root.join("cache")
     }
     pub fn events_cache(&self) -> PathBuf {
+        self.cache_dir().join("events.signed.json")
+    }
+    /// Versiones anteriores lo guardaba sin las firmas
+    pub fn old_events_cache(&self) -> PathBuf {
         self.cache_dir().join("events.json")
+    }
+    pub fn news_cache(&self, event_id: &str) -> PathBuf {
+        self.cache_dir()
+            .join("news")
+            .join(format!("{event_id}.json"))
     }
     pub fn pack_cache_dir(&self, event_id: &str) -> PathBuf {
         self.cache_dir().join("packs").join(event_id)

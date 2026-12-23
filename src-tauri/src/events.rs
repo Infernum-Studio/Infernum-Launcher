@@ -97,6 +97,7 @@ pub struct Event {
     pub ram: Option<RamHint>,
     pub starts_at: Option<chrono::DateTime<chrono::Utc>>,
     pub news_url: Option<String>,
+    pub news_sha512: Option<String>,
     #[serde(default)]
     pub art: EventArt,
     #[serde(default)]
@@ -159,9 +160,47 @@ fn visible(file: EventsFile) -> Vec<Event> {
         .collect()
 }
 
-pub async fn cached(paths: &Paths) -> Option<EventsFile> {
-    let bytes = tokio::fs::read(paths.events_cache()).await.ok()?;
-    parse(&bytes).ok()
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignedList {
+    events: String,
+    minisign: String,
+    mldsa: String,
+}
+
+impl SignedList {
+    fn verify(&self, source: &Source) -> AppResult<()> {
+        let bytes = self.events.as_bytes();
+        match (source.public_key.is_empty(), source.mldsa_key.is_empty()) {
+            (true, true) => Ok(()),
+            (false, false) => {
+                verify_signature(bytes, self.minisign.as_bytes(), &source.public_key)?;
+                verify_mldsa(bytes, self.mldsa.as_bytes(), &source.mldsa_key)
+            }
+            _ => Err(bad_signature("only one of the two events.json keys is set")),
+        }
+    }
+
+    async fn load(paths: &Paths, source: &Source) -> Option<Self> {
+        let bytes = tokio::fs::read(paths.events_cache()).await.ok()?;
+        let list: Self = serde_json::from_slice(&bytes)
+            .inspect_err(|err| log::warn!("ignoring the saved events list: {err}"))
+            .ok()?;
+        list.verify(source)
+            .inspect_err(|err| log::warn!("ignoring the saved events list: {err}"))
+            .ok()?;
+        Some(list)
+    }
+
+    async fn save(&self, paths: &Paths) -> AppResult<()> {
+        crate::paths::write_atomic(&paths.events_cache(), &serde_json::to_vec(self)?).await?;
+        let _ = tokio::fs::remove_file(paths.old_events_cache()).await;
+        Ok(())
+    }
+}
+
+async fn cached(paths: &Paths, source: &Source) -> Option<EventsFile> {
+    parse(SignedList::load(paths, source).await?.events.as_bytes()).ok()
 }
 
 pub struct Source {
@@ -187,7 +226,7 @@ pub async fn list(paths: &Paths, refresh: bool) -> AppResult<EventsList> {
 async fn list_from(paths: &Paths, refresh: bool, source: &Source) -> AppResult<EventsList> {
     if !refresh {
         return Ok(EventsList {
-            events: cached(paths).await.map(visible).unwrap_or_default(),
+            events: cached(paths, source).await.map(visible).unwrap_or_default(),
             offline: false,
         });
     }
@@ -199,7 +238,7 @@ async fn list_from(paths: &Paths, refresh: bool, source: &Source) -> AppResult<E
         Err(err) if err.code == "launcher_outdated" => Err(err),
         Err(err) => {
             log::warn!("events refresh failed: {err}");
-            match cached(paths).await {
+            match cached(paths, source).await {
                 Some(file) => Ok(EventsList {
                     events: visible(file),
                     offline: true,
@@ -212,22 +251,34 @@ async fn list_from(paths: &Paths, refresh: bool, source: &Source) -> AppResult<E
 
 async fn fetch(paths: &Paths, source: &Source) -> AppResult<EventsFile> {
     let bytes = crate::net::fetch_bytes(&source.url, 1024 * 1024).await?;
-    // Tiene que firmarse con las 2 claves
-    match (source.public_key.is_empty(), source.mldsa_key.is_empty()) {
-        (true, true) => log::warn!("debug build without events.json keys: signatures not checked"),
-        (false, false) => {
-            let signature =
-                crate::net::fetch_bytes(&format!("{}.sig", source.url), 16 * 1024).await?;
-            verify_signature(&bytes, &signature, &source.public_key)?;
-            let signature =
-                crate::net::fetch_bytes(&format!("{}.mldsa.sig", source.url), 16 * 1024).await?;
-            verify_mldsa(&bytes, &signature, &source.mldsa_key)?;
-        }
-        _ => return Err(bad_signature("only one of the two events.json keys is set")),
+    if let Some(saved) = SignedList::load(paths, source).await
+        && saved.events.as_bytes() == bytes
+    {
+        return parse(&bytes);
     }
-    let file = parse(&bytes)?;
-    crate::paths::write_atomic(&paths.events_cache(), &bytes).await?;
+    let mut list = SignedList {
+        events: String::from_utf8(bytes)
+            .map_err(|_| AppError::new("invalid_data", "events.json is not UTF-8"))?,
+        minisign: String::new(),
+        mldsa: String::new(),
+    };
+    if source.public_key.is_empty() && source.mldsa_key.is_empty() {
+        log::warn!("debug build without events.json keys: signatures not checked");
+    } else {
+        list.minisign = fetch_signature(source, "sig").await?;
+        list.mldsa = fetch_signature(source, "mldsa.sig").await?;
+    }
+    // Tiene que firmarse con las 2 claves
+    list.verify(source)?;
+    let file = parse(list.events.as_bytes())?;
+    list.save(paths).await?;
     Ok(file)
+}
+
+async fn fetch_signature(source: &Source, extension: &str) -> AppResult<String> {
+    let url = format!("{}.{extension}", source.url);
+    let bytes = crate::net::fetch_bytes(&url, 16 * 1024).await?;
+    String::from_utf8(bytes.to_vec()).map_err(|_| bad_signature(format!("{url} is not text")))
 }
 
 fn bad_signature(message: impl Into<String>) -> AppError {
@@ -282,7 +333,11 @@ pub fn verify_mldsa(bytes: &[u8], signature: &[u8], public_key: &str) -> AppResu
 }
 
 pub async fn get(paths: &Paths, id: &str) -> AppResult<Event> {
-    cached(paths)
+    get_from(paths, id, &Source::configured()).await
+}
+
+async fn get_from(paths: &Paths, id: &str, source: &Source) -> AppResult<Event> {
+    cached(paths, source)
         .await
         .and_then(|f| f.events.into_iter().find(|e| e.id == id))
         .ok_or_else(|| AppError::new("event_not_found", format!("unknown event {id}")))
@@ -393,7 +448,9 @@ mod tests {
             .unwrap();
         assert!(list.offline);
         assert_eq!(list.events[0].id, "signed_event");
-        assert!(get(&paths, "evil_event").await.is_err());
+        let source = source(dir.path(), TEST_KEY, MLDSA_KEY);
+        assert!(get_from(&paths, "signed_event", &source).await.is_ok());
+        assert!(get_from(&paths, "evil_event", &source).await.is_err());
     }
 
     #[tokio::test]
@@ -425,9 +482,71 @@ mod tests {
             assert_eq!(err.code, "events_signature");
         }
         assert!(
-            cached(&paths).await.is_none(),
+            !paths.events_cache().exists(),
             "nothing unverified is cached"
         );
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_list_skips_the_signatures() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("root"));
+        let source = source(dir.path(), TEST_KEY, MLDSA_KEY);
+        write_signed(dir.path(), SIGNATURE, MLDSA_SIGNATURE);
+        list_from(&paths, true, &source).await.unwrap();
+
+        std::fs::remove_file(dir.path().join("events.json.sig")).unwrap();
+        assert!(!list_from(&paths, true, &source).await.unwrap().offline);
+
+        let changed = SIGNED.replace("signed_event", "evil_event");
+        std::fs::write(dir.path().join("events.json"), changed).unwrap();
+        let list = list_from(&paths, true, &source).await.unwrap();
+        assert!(list.offline);
+        assert_eq!(list.events[0].id, "signed_event");
+    }
+
+    #[tokio::test]
+    async fn an_edited_cache_is_never_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("root"));
+        let source = source(dir.path(), TEST_KEY, MLDSA_KEY);
+        write_signed(dir.path(), SIGNATURE, MLDSA_SIGNATURE);
+        std::fs::create_dir_all(paths.old_events_cache().parent().unwrap()).unwrap();
+        std::fs::write(paths.old_events_cache(), SIGNED).unwrap();
+        assert!(cached(&paths, &source).await.is_none(), "sin firmas");
+        list_from(&paths, true, &source).await.unwrap();
+        assert!(!paths.old_events_cache().exists());
+
+        // Sin conexión
+        std::fs::remove_file(dir.path().join("events.json")).unwrap();
+        assert!(list_from(&paths, true, &source).await.unwrap().offline);
+
+        let good = std::fs::read(paths.events_cache()).unwrap();
+        let edits: [(&str, serde_json::Value); 4] = [
+            (
+                "events",
+                SIGNED.replace("https://x/", "https://evil/").into(),
+            ),
+            ("minisign", MLDSA_SIGNATURE.into()),
+            ("mldsa", "".into()),
+            ("mldsa", serde_json::Value::Null),
+        ];
+        for (field, value) in edits {
+            let mut edited: serde_json::Value = serde_json::from_slice(&good).unwrap();
+            edited[field] = value;
+            std::fs::write(paths.events_cache(), edited.to_string()).unwrap();
+            assert!(
+                get_from(&paths, "signed_event", &source).await.is_err(),
+                "{field}"
+            );
+            let list = list_from(&paths, false, &source).await.unwrap();
+            assert!(list.events.is_empty(), "{field}");
+            assert!(list_from(&paths, true, &source).await.is_err(), "{field}");
+        }
+
+        write_signed(dir.path(), SIGNATURE, MLDSA_SIGNATURE);
+        assert!(!list_from(&paths, true, &source).await.unwrap().offline);
+        assert!(get_from(&paths, "signed_event", &source).await.is_ok());
     }
 
     #[tokio::test]
@@ -444,7 +563,8 @@ mod tests {
     async fn newer_schema_is_reported_even_with_a_cache() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::new(dir.path().join("root"));
-        crate::paths::write_atomic(&paths.events_cache(), SIGNED.as_bytes())
+        write_signed(dir.path(), "", "");
+        list_from(&paths, true, &source(dir.path(), "", ""))
             .await
             .unwrap();
         std::fs::write(
