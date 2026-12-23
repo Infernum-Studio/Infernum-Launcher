@@ -1,6 +1,7 @@
 use tokio::sync::{Mutex, OnceCell, RwLock};
 use tokio_util::sync::CancellationToken;
 
+use crate::discord_rpc::Presence;
 use crate::error::{AppError, AppResult};
 use crate::paths::Paths;
 use crate::settings::Settings;
@@ -13,6 +14,17 @@ pub enum GameHandle {
         launched_at: u64,
     },
     Restored(crate::game_process::GameProcess),
+}
+
+impl GameHandle {
+    pub fn started_at(&self) -> u64 {
+        match self {
+            Self::Spawned {
+                java, launched_at, ..
+            } => java.map_or(*launched_at, |j| j.start_time),
+            Self::Restored(process) => process.start_time,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +45,7 @@ pub struct AppState {
     discord_login: std::sync::Mutex<(u64, CancellationToken)>,
     theseus: OnceCell<()>,
     pub restored: OnceCell<()>,
+    pub presence: tokio::sync::watch::Sender<Presence>,
 }
 
 impl AppState {
@@ -49,6 +62,7 @@ impl AppState {
             discord_login: std::sync::Mutex::new((0, CancellationToken::new())),
             theseus: OnceCell::new(),
             restored: OnceCell::new(),
+            presence: tokio::sync::watch::Sender::new(Presence::Off),
         }
     }
 

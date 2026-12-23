@@ -20,6 +20,7 @@ pub struct Settings {
     pub discord_rpc: bool,
     pub close_on_launch: bool,
     pub log_reports: bool,
+    pub news_notifications: bool,
     pub active_account: Option<String>,
     pub accounts: Vec<Account>,
 }
@@ -35,6 +36,7 @@ impl Default for Settings {
             discord_rpc: true,
             close_on_launch: false,
             log_reports: true,
+            news_notifications: true,
             active_account: None,
             accounts: Vec::new(),
         }

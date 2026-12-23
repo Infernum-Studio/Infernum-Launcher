@@ -6,15 +6,19 @@ mod api;
 mod commands;
 mod config;
 mod discord_auth;
+mod discord_rpc;
 mod error;
 mod events;
 mod game_process;
 mod integrity;
 mod java;
 mod launch;
+mod live;
 mod net;
+mod news;
 mod pack_sync;
 mod paths;
+mod playtime;
 mod private_mods;
 mod progress;
 mod reports;
@@ -53,11 +57,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            live::show_window(app);
         }))
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -80,6 +80,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(app_state)
         .setup(|app| {
             log::info!(
@@ -87,6 +88,15 @@ pub fn run() {
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS
             );
+            tauri::async_runtime::spawn(live::run(app.handle().clone()));
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                launch::restore(&handle).await;
+                let state = handle.state::<state::AppState>();
+                tauri::async_runtime::spawn(discord_rpc::run(state.presence.subscribe()));
+                discord_rpc::refresh(&state).await;
+                playtime::send(&state.paths).await;
+            });
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(err) = handle.state::<state::AppState>().theseus().await {
@@ -112,6 +122,8 @@ pub fn run() {
             commands::settings_set,
             commands::system_info,
             commands::events_list,
+            commands::news_list,
+            commands::open_news_link,
             commands::accounts_list,
             commands::accounts_add_offline,
             commands::accounts_remove,
@@ -126,6 +138,7 @@ pub fn run() {
             commands::cancel_install,
             commands::kill_game,
             commands::game_status,
+            commands::playtime_list,
             commands::open_folder,
             commands::open_link,
         ])

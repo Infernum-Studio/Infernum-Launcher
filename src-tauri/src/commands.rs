@@ -5,6 +5,7 @@ use crate::accounts::{self, Account};
 use crate::discord_auth::{self, LoginOutcome, SessionInfo};
 use crate::error::{AppError, AppResult};
 use crate::events::{self, EventsList};
+use crate::news::{self, NewsItem};
 use crate::settings::{self, Settings};
 use crate::state::AppState;
 
@@ -23,6 +24,7 @@ pub struct SettingsPatch {
     discord_rpc: Option<bool>,
     close_on_launch: Option<bool>,
     log_reports: Option<bool>,
+    news_notifications: Option<bool>,
 }
 
 #[tauri::command]
@@ -62,9 +64,14 @@ pub async fn settings_set(state: State<'_, AppState>, patch: SettingsPatch) -> A
     if let Some(v) = patch.log_reports {
         updated.log_reports = v;
     }
+    if let Some(v) = patch.news_notifications {
+        updated.news_notifications = v;
+    }
     updated.sanitize(state.total_ram_mb);
     updated.save(&state.paths.settings_file()).await?;
     *current = updated.clone();
+    drop(current);
+    crate::discord_rpc::refresh(&state).await;
     Ok(updated)
 }
 
@@ -94,6 +101,23 @@ pub fn system_info(state: State<'_, AppState>) -> SystemInfo {
 #[tauri::command]
 pub async fn events_list(state: State<'_, AppState>, refresh: bool) -> AppResult<EventsList> {
     events::list(&state.paths, refresh).await
+}
+
+#[tauri::command]
+pub async fn news_list(state: State<'_, AppState>, event_id: String) -> AppResult<Vec<NewsItem>> {
+    let event = events::get(&state.paths, &event_id).await?;
+    news::list(&state.paths, &event).await
+}
+
+#[tauri::command]
+pub async fn open_news_link(
+    state: State<'_, AppState>,
+    event_id: String,
+    url: String,
+) -> AppResult<()> {
+    let event = events::get(&state.paths, &event_id).await?;
+    let url = news::check_link(&state.paths, &event, &url).await?;
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| AppError::io(e.to_string()))
 }
 
 #[derive(Serialize)]
@@ -292,6 +316,14 @@ pub async fn game_status(app: AppHandle, state: State<'_, AppState>) -> AppResul
     Ok(GameStatus {
         running_event: state.running().map(|r| r.event_id),
     })
+}
+
+// Minutos jugados por evento
+#[tauri::command]
+pub async fn playtime_list(
+    state: State<'_, AppState>,
+) -> AppResult<std::collections::BTreeMap<String, i64>> {
+    Ok(crate::playtime::totals(&state.paths).await)
 }
 
 async fn game_dir(state: &AppState, event_id: &str) -> AppResult<std::path::PathBuf> {

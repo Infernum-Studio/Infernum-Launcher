@@ -12,7 +12,9 @@ use crate::events::{self, EventStatus};
 use crate::game_process::{self, SavedGame};
 use crate::progress::{Reporter, Step};
 use crate::state::{AppState, GameHandle, RunningGame};
-use crate::{access, integrity, java, pack_sync, private_mods, reports, settings};
+use crate::{
+    access, discord_rpc, integrity, java, pack_sync, playtime, private_mods, reports, settings,
+};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -186,6 +188,7 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
         },
         kill_requested: false,
     }));
+    game_opened(&state).await;
     let _ = app.emit(
         "launch://started",
         StartedPayload {
@@ -224,9 +227,26 @@ pub async fn restore(app: &AppHandle) {
                 handle: GameHandle::Restored(saved.process),
                 kill_requested: false,
             }));
+            game_opened(&state).await;
             tauri::async_runtime::spawn(monitor(app.clone(), saved.game_dir, started));
         })
         .await;
+}
+
+async fn game_opened(state: &AppState) {
+    discord_rpc::refresh(state).await;
+    if let Some(running) = state.running() {
+        count_playtime(state, &running, playtime::Count::Running).await;
+    }
+}
+
+async fn count_playtime(state: &AppState, running: &RunningGame, when: playtime::Count) {
+    let started = running.handle.started_at();
+    playtime::count(&state.paths, &running.event_id, started, when).await;
+}
+
+async fn emit_playtime(app: &AppHandle, state: &AppState) {
+    let _ = app.emit("playtime://updated", playtime::totals(&state.paths).await);
 }
 
 async fn is_alive(running: &RunningGame) -> theseus::Result<bool> {
@@ -272,8 +292,14 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
         return;
     };
     let mut errors = 0;
+    let mut counted = tokio::time::Instant::now();
     loop {
         tokio::time::sleep(Duration::from_millis(500)).await;
+        if counted.elapsed() >= playtime::TICK {
+            counted = tokio::time::Instant::now();
+            count_playtime(&state, &running, playtime::Count::Running).await;
+            emit_playtime(&app, &state).await;
+        }
         match is_alive(&running).await {
             Ok(true) => errors = 0,
             Ok(false) => break,
@@ -288,6 +314,9 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
         }
     }
 
+    count_playtime(&state, &running, playtime::Count::End).await;
+    emit_playtime(&app, &state).await;
+
     let mut status = None;
     for _ in 0..10 {
         status = read_exit_status(&game_dir.join("logs").join("launcher_log.txt")).await;
@@ -298,6 +327,7 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
     }
     let kill_requested = state.running().is_some_and(|r| r.kill_requested);
     state.set_running(None);
+    discord_rpc::refresh(&state).await;
     game_process::clear(&state.paths).await;
 
     let code = status.as_ref().and_then(|s| s.code);
