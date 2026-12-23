@@ -39,6 +39,7 @@ export interface Settings {
   discordRpc: boolean
   closeOnLaunch: boolean
   logReports: boolean
+  newsNotifications: boolean
   activeAccount: string | null
   accounts: Account[]
 }
@@ -46,7 +47,14 @@ export interface Settings {
 export type SettingsPatch = Partial<
   Pick<
     Settings,
-    'onboardingDone' | 'language' | 'ramMb' | 'jvmArgs' | 'discordRpc' | 'closeOnLaunch' | 'logReports'
+    | 'onboardingDone'
+    | 'language'
+    | 'ramMb'
+    | 'jvmArgs'
+    | 'discordRpc'
+    | 'closeOnLaunch'
+    | 'logReports'
+    | 'newsNotifications'
   >
 >
 
@@ -69,12 +77,24 @@ export interface InfernumEvent {
   packVersion: string
   ram?: { minMb: number; recommendedMb: number } | null
   startsAt?: string | null
-  newsUrl?: string | null
+  newsSha512?: string | null
   art: { background?: string | null; logo?: string | null; accent?: string | null }
 }
 
+export interface NewsItem {
+  id: string
+  date: string
+  title: Localized
+  body: Localized
+  image?: string | null
+}
+
+export function localized(text: Localized, lang: string): string | null {
+  return text[lang as Language] ?? text.es ?? Object.values(text)[0] ?? null
+}
+
 export function eventName(e: InfernumEvent, lang: string): string | null {
-  return e.name[lang as Language] ?? e.name.es ?? Object.values(e.name)[0] ?? null
+  return localized(e.name, lang)
 }
 
 export interface EventsList {
@@ -103,6 +123,8 @@ export const api = {
   settingsSet: (patch: SettingsPatch) => call<Settings>('settings_set', { patch }),
   systemInfo: () => call<SystemInfo>('system_info'),
   eventsList: (refresh: boolean) => call<EventsList>('events_list', { refresh }),
+  newsList: (eventId: string) => call<NewsItem[]>('news_list', { eventId }),
+  openNewsLink: (eventId: string, url: string) => call<void>('open_news_link', { eventId, url }),
   accountsList: () => call<AccountsList>('accounts_list'),
   accountsAddOffline: (name: string) => call<AccountsList>('accounts_add_offline', { name }),
   accountsRemove: (id: string) => call<AccountsList>('accounts_remove', { id }),
@@ -118,6 +140,7 @@ export const api = {
   cancelInstall: () => call<void>('cancel_install'),
   killGame: () => call<void>('kill_game'),
   gameStatus: () => call<{ runningEvent: string | null }>('game_status'),
+  playtimeList: () => call<Record<string, number>>('playtime_list'),
   openFolder: (kind: FolderKind, eventId?: string) => call<void>('open_folder', { kind, eventId }),
 }
 
@@ -148,6 +171,9 @@ export interface QuarantinedPayload {
 }
 
 export const listenTo = {
+  events: (cb: (list: EventsList) => void) => listen<EventsList>('events://updated', (e) => cb(e.payload)),
+  playtime: (cb: (minutes: Record<string, number>) => void) =>
+    listen<Record<string, number>>('playtime://updated', (e) => cb(e.payload)),
   progress: (cb: (p: ProgressPayload) => void): Promise<UnlistenFn> =>
     listen<ProgressPayload>('launch://progress', (e) => cb(e.payload)),
   started: (cb: (p: { eventId: string; processId: string }) => void) =>

@@ -7,14 +7,17 @@ import SkinStage from '@/components/SkinStage.vue'
 import ErrorDialog from '@/components/ErrorDialog.vue'
 import DiscordRequiredDialog from '@/components/DiscordRequiredDialog.vue'
 import Modal from '@/components/Modal.vue'
+import NewsPanel from '@/components/NewsPanel.vue'
 import { useEventsStore } from '@/stores/events'
 import { useLaunchStore } from '@/stores/launch'
 import { useAccountsStore } from '@/stores/accounts'
 import { useSettingsStore } from '@/stores/settings'
 import { useSkinStore } from '@/stores/skin'
+import { useNewsStore } from '@/stores/news'
+import { usePlaytimeStore } from '@/stores/playtime'
 import { useErrorsStore } from '@/stores/errors'
 import { api, eventName } from '@/api/tauri'
-import { gb } from '@/format'
+import { gb, playedTime } from '@/format'
 
 const events = useEventsStore()
 const launch = useLaunchStore()
@@ -22,6 +25,8 @@ const accounts = useAccountsStore()
 const settings = useSettingsStore()
 const skin = useSkinStore()
 const errors = useErrorsStore()
+const news = useNewsStore()
+const playtime = usePlaytimeStore()
 const { locale, t } = useI18n()
 const route = useRoute()
 
@@ -36,6 +41,8 @@ watch(
 const newsOpen = ref(false)
 const event = computed(() => events.selected)
 const title = computed(() => (event.value ? eventName(event.value, locale.value) : null))
+
+const played = computed(() => (event.value && playtime.minutes[event.value.id]) || 0)
 
 const accent = computed(() => {
   const a = event.value?.art.accent
@@ -110,6 +117,7 @@ function confirmStop() {
         <template v-if="event">
           <img v-if="event.art.logo" :src="event.art.logo" :alt="title ?? event.id" class="max-h-40 max-w-[min(520px,100%)] object-contain object-left" />
           <h1 v-else class="title font-display">{{ title ?? '' }}</h1>
+          <p v-if="played" class="mt-5 text-sm text-muted tabular-nums">{{ $t('home.played', { time: playedTime(played) }) }}</p>
           <p v-if="event.status === 'ended'" class="mt-4 text-sm text-muted">{{ $t('home.endedHint') }}</p>
           <p v-if="lowRam" class="mt-6 max-w-sm text-xs text-warn">{{ $t('event.ramBelowMin', lowRam) }}</p>
         </template>
@@ -157,9 +165,12 @@ function confirmStop() {
         <p v-else-if="event && events.offline" class="max-w-xs text-xs max-[960px]:mb-4 text-faint">{{ $t('home.offline') }}</p>
       </div>
 
-      <button class="news flex flex-col items-center gap-1" :class="{ open: newsOpen }" @click="newsOpen = !newsOpen">
+      <button class="news flex flex-col items-center gap-1" :class="{ open: newsOpen }" :aria-expanded="newsOpen" @click="newsOpen = !newsOpen">
         <ChevronUp class="chev" :size="24" :stroke-width="1.8" absolute-stroke-width aria-hidden="true" />
-        {{ $t('home.news') }}
+        <span class="relative">
+          {{ $t('home.news') }}
+          <span v-if="news.unread && !newsOpen" class="absolute top-0 -right-2.5 h-1.5 w-1.5 rounded-full bg-ember"><span class="sr-only">{{ $t('home.unreadNews') }}</span></span>
+        </span>
       </button>
 
       <div class="flex items-center justify-end">
@@ -170,10 +181,7 @@ function confirmStop() {
       </div>
 
       <Transition name="pop">
-        <section v-if="newsOpen" class="glass-strong absolute bottom-full left-1/2 z-30 mb-2 w-[min(520px,calc(100%-4rem))] -translate-x-1/2 rounded-2xl p-6">
-          <h2 class="font-display text-2xl font-bold uppercase">{{ $t('home.news') }}</h2>
-          <p class="mt-2 text-sm text-muted">{{ $t('home.noNews') }}</p>
-        </section>
+        <NewsPanel v-if="newsOpen" class="absolute bottom-full left-1/2 z-30 mb-2 w-[min(520px,calc(100%-4rem))] -translate-x-1/2" />
       </Transition>
     </footer>
 

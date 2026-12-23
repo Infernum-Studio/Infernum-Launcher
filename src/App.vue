@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppBackdrop from './components/AppBackdrop.vue'
 import WindowControls from './components/WindowControls.vue'
@@ -11,6 +11,8 @@ import { useSettingsStore } from './stores/settings'
 import { useAccountsStore } from './stores/accounts'
 import { useEventsStore } from './stores/events'
 import { useLaunchStore } from './stores/launch'
+import { useNewsStore } from './stores/news'
+import { usePlaytimeStore } from './stores/playtime'
 import { useErrorsStore } from './stores/errors'
 import { useDiscordStore } from './stores/discord'
 
@@ -22,13 +24,19 @@ const events = useEventsStore()
 const launch = useLaunchStore()
 const errors = useErrorsStore()
 const discord = useDiscordStore()
+const news = useNewsStore()
+const playtime = usePlaytimeStore()
 const ready = ref(false)
+
+watch(() => events.selected, news.sync)
 
 onMounted(async () => {
   try {
     await Promise.all([settings.load(), accounts.load(), launch.listenAll()])
     if (!settings.settings?.onboardingDone) await router.replace('/welcome')
     events.load()
+    events.keepFresh().catch(errors.report)
+    playtime.load().catch(errors.report)
     discord.load().catch(errors.report)
   } catch (err) {
     errors.report(err)
