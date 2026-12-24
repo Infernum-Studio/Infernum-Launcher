@@ -166,6 +166,8 @@ struct SignedList {
     events: String,
     minisign: String,
     mldsa: String,
+    #[serde(default)]
+    etag: Option<String>,
 }
 
 impl SignedList {
@@ -250,17 +252,28 @@ async fn list_from(paths: &Paths, refresh: bool, source: &Source) -> AppResult<E
 }
 
 async fn fetch(paths: &Paths, source: &Source) -> AppResult<EventsFile> {
-    let bytes = crate::net::fetch_bytes(&source.url, 1024 * 1024).await?;
-    if let Some(saved) = SignedList::load(paths, source).await
+    let saved = SignedList::load(paths, source).await;
+    let etag = saved.as_ref().and_then(|s| s.etag.as_deref());
+    let fetched = crate::net::fetch_if_changed(&source.url, 1024 * 1024, etag).await?;
+    let Some(crate::net::Fetched { bytes, etag }) = fetched else {
+        let saved = saved.ok_or_else(|| AppError::network("304 without a saved list"))?;
+        return parse(saved.events.as_bytes());
+    };
+    if let Some(mut saved) = saved
         && saved.events.as_bytes() == bytes
     {
-        return parse(&bytes);
+        if saved.etag != etag {
+            saved.etag = etag;
+            saved.save(paths).await?;
+        }
+        return parse(saved.events.as_bytes());
     }
     let mut list = SignedList {
         events: String::from_utf8(bytes)
             .map_err(|_| AppError::new("invalid_data", "events.json is not UTF-8"))?,
         minisign: String::new(),
         mldsa: String::new(),
+        etag,
     };
     if source.public_key.is_empty() && source.mldsa_key.is_empty() {
         log::warn!("debug build without events.json keys: signatures not checked");

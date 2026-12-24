@@ -1,4 +1,4 @@
-//! Busca cambios en los eventos cada minuto y avisa de las noticias importantes
+//! Busca cambios en los eventos cada cierto tiempo y avisa de las noticias importantes
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -11,6 +11,7 @@ use crate::news::{self, NewsItem};
 use crate::state::AppState;
 
 const INTERVAL: Duration = Duration::from_secs(60);
+const IDLE_TICKS: u32 = 2;
 
 #[derive(Default)]
 struct Known(HashMap<String, HashSet<String>>);
@@ -39,8 +40,14 @@ pub async fn run(app: AppHandle) {
     if let Ok(list) = events::list(&paths, false).await {
         check_news(&app, &mut known, &list).await;
     }
+    let mut ticks = 0;
     loop {
         tokio::time::sleep(INTERVAL).await;
+        ticks += 1;
+        if ticks < IDLE_TICKS && !focused(&app) {
+            continue;
+        }
+        ticks = 0;
         if let Ok(list) = events::list(&paths, true).await {
             let _ = app.emit("events://updated", &list);
             check_news(&app, &mut known, &list).await;
