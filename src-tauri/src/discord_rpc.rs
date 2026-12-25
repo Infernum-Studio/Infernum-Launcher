@@ -7,7 +7,7 @@ use tokio::sync::watch;
 
 use crate::state::AppState;
 
-const RETRY: Duration = Duration::from_secs(30);
+const RETRY: Duration = Duration::from_secs(60);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_FRAME: usize = 64 * 1024;
 
@@ -95,7 +95,10 @@ pub async fn run(mut presence: watch::Receiver<Presence>) {
                 Err(err) => log::debug!("discord rpc: {err}"),
             }
         }
-        tokio::time::sleep(RETRY).await;
+        tokio::select! {
+            _ = tokio::time::sleep(RETRY) => {}
+            _ = presence.changed() => {}
+        }
     }
 }
 
