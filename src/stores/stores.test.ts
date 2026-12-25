@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => {
     },
     listenTo: {
       events: listen('events'),
+      outdated: listen('outdated'),
       playtime: listen('playtime'),
       progress: listen('progress'),
       started: listen('started'),
@@ -111,6 +112,12 @@ describe('live updates', () => {
     mocks.handlers.events!(list([event('a', 'live')]))
     expect(events.selected?.status).toBe('live')
     expect(events.offline).toBe(false)
+
+    mocks.handlers.outdated!({ code: 'launcher_outdated', message: 'x' })
+    expect(events.error?.code).toBe('launcher_outdated')
+    expect(events.selected?.id).toBe('a')
+    mocks.handlers.events!(list([event('a', 'live')]))
+    expect(events.error).toBeNull()
   })
 })
 

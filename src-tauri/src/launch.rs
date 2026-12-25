@@ -13,7 +13,8 @@ use crate::game_process::{self, SavedGame};
 use crate::progress::{Reporter, Step};
 use crate::state::{AppState, GameHandle, RunningGame};
 use crate::{
-    access, discord_rpc, integrity, java, pack_sync, playtime, private_mods, reports, settings,
+    access, discord_rpc, integrity, java, mod_status, pack_sync, playtime, private_mods, reports,
+    settings,
 };
 
 #[derive(Serialize, Clone)]
@@ -47,6 +48,7 @@ struct QuarantinedPayload<'a> {
 }
 
 const RESTORED_POLL: Duration = Duration::from_secs(2);
+const MOD_STATUS_POLL: Duration = Duration::from_secs(10);
 
 fn check_cancel(cancel: &CancellationToken) -> AppResult<()> {
     if cancel.is_cancelled() {
@@ -73,6 +75,7 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
     let reporter = Reporter::new(app.clone(), &event_id);
     reporter.step(Step::Checking);
 
+    events::check_supported(&state.paths).await?;
     let event = events::get(&state.paths, &event_id).await?;
     match event.status {
         EventStatus::Ended => return Err(AppError::new("event_ended", "this event has ended")),
@@ -146,6 +149,7 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
     check_cancel(&cancel)?;
     reporter.step(Step::Launching);
     apply_launch_overrides(&outcome.instance_id, &settings, &java_exe).await?;
+    mod_status::clear(&outcome.game_dir).await;
     let quick_play = theseus::instance::QuickPlayType::None;
     let launched_at = chrono::Utc::now();
     let process = match account.kind {
@@ -168,6 +172,7 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
         Some(java) => {
             let saved = SavedGame {
                 event_id: event.id.clone(),
+                account_id: Some(account.id.clone()),
                 instance_id: outcome.instance_id.clone(),
                 game_dir: outcome.game_dir.clone(),
                 process: java,
@@ -180,14 +185,16 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
     }
     state.set_running(Some(RunningGame {
         event_id: event.id.clone(),
+        account_id: Some(account.id.clone()),
         handle: GameHandle::Spawned {
             uuid: process.uuid,
             java,
             launched_at: since,
         },
         kill_requested: false,
+        place: None,
     }));
-    game_opened(&state).await;
+    discord_rpc::refresh(&state).await;
     let _ = app.emit(
         "launch://started",
         StartedPayload {
@@ -214,6 +221,12 @@ pub async fn restore(app: &AppHandle) {
                 return;
             };
             if state.running().is_some() || !saved.process.is_alive() {
+                let status = mod_status::read(&saved.game_dir, Some(saved.process.pid)).await;
+                if let Some(seconds) = status.and_then(|s| s.total_seconds)
+                    && let Some(account) = &saved.account_id
+                {
+                    playtime::set(&state.paths, account, &saved.event_id, seconds).await;
+                }
                 game_process::clear(&state.paths).await;
                 return;
             }
@@ -222,29 +235,29 @@ pub async fn restore(app: &AppHandle) {
                 .unwrap_or_else(chrono::Utc::now);
             state.set_running(Some(RunningGame {
                 event_id: saved.event_id,
+                account_id: saved.account_id,
                 handle: GameHandle::Restored(saved.process),
                 kill_requested: false,
+                place: None,
             }));
-            game_opened(&state).await;
+            discord_rpc::refresh(&state).await;
             tauri::async_runtime::spawn(monitor(app.clone(), saved.game_dir, started));
         })
         .await;
 }
 
-async fn game_opened(state: &AppState) {
-    discord_rpc::refresh(state).await;
-    if let Some(running) = state.running() {
-        count_playtime(state, &running, playtime::Count::Running).await;
+async fn read_mod_status(app: &AppHandle, running: &RunningGame, game_dir: &Path) {
+    let state = app.state::<AppState>();
+    let status = mod_status::read(game_dir, running.handle.pid()).await;
+    if state.set_place(status.map(|s| s.place)) {
+        discord_rpc::refresh(&state).await;
     }
-}
-
-async fn count_playtime(state: &AppState, running: &RunningGame, when: playtime::Count) {
-    let started = running.handle.started_at();
-    playtime::count(&state.paths, &running.event_id, started, when).await;
-}
-
-async fn emit_playtime(app: &AppHandle, state: &AppState) {
-    let _ = app.emit("playtime://updated", playtime::totals(&state.paths).await);
+    if let Some(seconds) = status.and_then(|s| s.total_seconds)
+        && let Some(account) = &running.account_id
+        && playtime::set(&state.paths, account, &running.event_id, seconds).await
+    {
+        let _ = app.emit("playtime://updated", playtime::totals(&state.paths).await);
+    }
 }
 
 async fn game_exit(running: &RunningGame) {
@@ -296,15 +309,13 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
     loop {
         tokio::select! {
             _ = &mut exit => break,
-            _ = tokio::time::sleep(playtime::TICK) => {
-                count_playtime(&state, &running, playtime::Count::Running).await;
-                emit_playtime(&app, &state).await;
+            _ = tokio::time::sleep(MOD_STATUS_POLL) => {
+                read_mod_status(&app, &running, &game_dir).await;
             }
         }
     }
 
-    count_playtime(&state, &running, playtime::Count::End).await;
-    emit_playtime(&app, &state).await;
+    read_mod_status(&app, &running, &game_dir).await;
 
     let mut status = None;
     for _ in 0..10 {

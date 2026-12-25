@@ -97,6 +97,8 @@ export function eventName(e: InfernumEvent, lang: string): string | null {
   return localized(e.name, lang)
 }
 
+export type Playtime = Record<string, Record<string, number>>
+
 export interface EventsList {
   events: InfernumEvent[]
   offline: boolean
@@ -140,7 +142,7 @@ export const api = {
   cancelInstall: () => call<void>('cancel_install'),
   killGame: () => call<void>('kill_game'),
   gameStatus: () => call<{ runningEvent: string | null }>('game_status'),
-  playtimeList: () => call<Record<string, number>>('playtime_list'),
+  playtimeList: () => call<Playtime>('playtime_list'),
   openFolder: (kind: FolderKind, eventId?: string) => call<void>('open_folder', { kind, eventId }),
 }
 
@@ -172,8 +174,9 @@ export interface QuarantinedPayload {
 
 export const listenTo = {
   events: (cb: (list: EventsList) => void) => listen<EventsList>('events://updated', (e) => cb(e.payload)),
-  playtime: (cb: (minutes: Record<string, number>) => void) =>
-    listen<Record<string, number>>('playtime://updated', (e) => cb(e.payload)),
+  outdated: (cb: (error: AppError) => void) => listen<AppError>('events://outdated', (e) => cb(e.payload)),
+  playtime: (cb: (minutes: Playtime) => void) =>
+    listen<Playtime>('playtime://updated', (e) => cb(e.payload)),
   progress: (cb: (p: ProgressPayload) => void): Promise<UnlistenFn> =>
     listen<ProgressPayload>('launch://progress', (e) => cb(e.payload)),
   started: (cb: (p: { eventId: string; processId: string }) => void) =>

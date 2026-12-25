@@ -30,7 +30,8 @@ export const useEventsStore = defineStore('events', () => {
     error.value = null
   }
 
-  const keepFresh = () => listenTo.events(apply)
+  const keepFresh = () =>
+    Promise.all([listenTo.events(apply), listenTo.outdated((err) => (error.value = err))])
 
   const byId = (id: string) => events.value.find((e) => e.id === id)
 

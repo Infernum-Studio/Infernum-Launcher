@@ -26,6 +26,9 @@ impl Paths {
     pub fn old_events_cache(&self) -> PathBuf {
         self.cache_dir().join("events.json")
     }
+    pub fn newer_schema_file(&self) -> PathBuf {
+        self.cache_dir().join("newer_schema")
+    }
     pub fn news_cache(&self, event_id: &str) -> PathBuf {
         self.cache_dir()
             .join("news")

@@ -56,9 +56,15 @@ pub async fn run(app: AppHandle) {
             maintained = checked;
             tauri::async_runtime::spawn(async move { core.maintain().await });
         }
-        if let Ok(list) = events::list(&paths, true).await {
-            let _ = app.emit("events://updated", &list);
-            check_news(&app, &mut known, &list).await;
+        match events::list(&paths, true).await {
+            Ok(list) => {
+                let _ = app.emit("events://updated", &list);
+                check_news(&app, &mut known, &list).await;
+            }
+            Err(err) if err.code == "launcher_outdated" => {
+                let _ = app.emit("events://outdated", &err);
+            }
+            Err(_) => {}
         }
     }
 }

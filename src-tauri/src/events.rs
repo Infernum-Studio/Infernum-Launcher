@@ -126,22 +126,27 @@ pub fn is_valid_event_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-pub fn parse(bytes: &[u8]) -> AppResult<EventsFile> {
+fn schema_version(bytes: &[u8]) -> AppResult<u32> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Header {
         schema_version: u32,
     }
-    let header: Header = serde_json::from_slice(bytes)?;
-    if header.schema_version > crate::config::SUPPORTED_SCHEMA_VERSION {
+    Ok(serde_json::from_slice::<Header>(bytes)?.schema_version)
+}
+
+fn check_schema(version: u32) -> AppResult<()> {
+    if version > crate::config::SUPPORTED_SCHEMA_VERSION {
         return Err(AppError::new(
             "launcher_outdated",
-            format!(
-                "events.json schema {} is newer than supported",
-                header.schema_version
-            ),
+            format!("events.json schema {version} is newer than supported"),
         ));
     }
+    Ok(())
+}
+
+pub fn parse(bytes: &[u8]) -> AppResult<EventsFile> {
+    check_schema(schema_version(bytes)?)?;
     let mut file: EventsFile = serde_json::from_slice(bytes)?;
     file.events.retain(|e| {
         let ok = is_valid_event_id(&e.id);
@@ -233,10 +238,13 @@ async fn list_from(paths: &Paths, refresh: bool, source: &Source) -> AppResult<E
         });
     }
     match fetch(paths, source).await {
-        Ok(file) => Ok(EventsList {
-            events: visible(file),
-            offline: false,
-        }),
+        Ok(file) => {
+            let _ = tokio::fs::remove_file(paths.newer_schema_file()).await;
+            Ok(EventsList {
+                events: visible(file),
+                offline: false,
+            })
+        }
         Err(err) if err.code == "launcher_outdated" => Err(err),
         Err(err) => {
             log::warn!("events refresh failed: {err}");
@@ -283,6 +291,11 @@ async fn fetch(paths: &Paths, source: &Source) -> AppResult<EventsFile> {
     }
     // Tiene que firmarse con las 2 claves
     list.verify(source)?;
+    let version = schema_version(list.events.as_bytes())?;
+    if check_schema(version).is_err() {
+        crate::paths::write_atomic(&paths.newer_schema_file(), version.to_string().as_bytes())
+            .await?;
+    }
     let file = parse(list.events.as_bytes())?;
     list.save(paths).await?;
     Ok(file)
@@ -342,6 +355,14 @@ pub fn verify_mldsa(bytes: &[u8], signature: &[u8], public_key: &str) -> AppResu
         Ok(())
     } else {
         Err(bad_signature("events.json ML-DSA signature does not match"))
+    }
+}
+
+pub async fn check_supported(paths: &Paths) -> AppResult<()> {
+    let saved = tokio::fs::read_to_string(paths.newer_schema_file()).await;
+    match saved.ok().and_then(|text| text.trim().parse().ok()) {
+        Some(version) => check_schema(version),
+        None => Ok(()),
     }
 }
 
@@ -589,5 +610,29 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, "launcher_outdated");
+
+        let source = source(dir.path(), "", "");
+        assert!(get_from(&paths, "signed_event", &source).await.is_ok());
+        let err = check_supported(&paths).await.unwrap_err();
+        assert_eq!(err.code, "launcher_outdated");
+        std::fs::remove_file(dir.path().join("events.json")).unwrap();
+        assert!(list_from(&paths, true, &source).await.unwrap().offline);
+        assert!(check_supported(&paths).await.is_err());
+
+        write_signed(dir.path(), "", "");
+        list_from(&paths, true, &source).await.unwrap();
+        check_supported(&paths).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_updated_launcher_can_play_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().to_path_buf());
+        std::fs::create_dir_all(paths.cache_dir()).unwrap();
+        let supported = crate::config::SUPPORTED_SCHEMA_VERSION;
+        std::fs::write(paths.newer_schema_file(), (supported + 1).to_string()).unwrap();
+        assert!(check_supported(&paths).await.is_err());
+        std::fs::write(paths.newer_schema_file(), supported.to_string()).unwrap();
+        assert!(check_supported(&paths).await.is_ok());
     }
 }

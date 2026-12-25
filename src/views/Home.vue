@@ -162,6 +162,7 @@ function confirmStop() {
         <p v-else-if="phase === 'running'" class="flex max-[960px]:mb-4 items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
           <span class="h-1.5 w-1.5 rounded-full bg-ok" />{{ $t('home.running') }}
         </p>
+        <p v-else-if="event && events.error?.code === 'launcher_outdated'" class="max-w-xs text-xs max-[960px]:mb-4 text-warn">{{ $t('errors.launcher_outdated') }}</p>
         <p v-else-if="event && events.offline" class="max-w-xs text-xs max-[960px]:mb-4 text-faint">{{ $t('home.offline') }}</p>
       </div>
 
