@@ -1,4 +1,4 @@
-use tokio::sync::{Mutex, OnceCell, RwLock};
+use tokio::sync::{Mutex, OnceCell, RwLock, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::discord_rpc::Presence;
@@ -30,7 +30,6 @@ impl GameHandle {
 #[derive(Debug, Clone)]
 pub struct RunningGame {
     pub event_id: String,
-    pub instance_id: String,
     pub handle: GameHandle,
     pub kill_requested: bool,
 }
@@ -45,7 +44,8 @@ pub struct AppState {
     discord_login: std::sync::Mutex<(u64, CancellationToken)>,
     theseus: OnceCell<()>,
     pub restored: OnceCell<()>,
-    pub presence: tokio::sync::watch::Sender<Presence>,
+    pub presence: watch::Sender<Presence>,
+    pub focus: watch::Sender<bool>,
 }
 
 impl AppState {
@@ -62,7 +62,8 @@ impl AppState {
             discord_login: std::sync::Mutex::new((0, CancellationToken::new())),
             theseus: OnceCell::new(),
             restored: OnceCell::new(),
-            presence: tokio::sync::watch::Sender::new(Presence::Off),
+            presence: watch::Sender::new(Presence::Off),
+            focus: watch::Sender::new(false),
         }
     }
 

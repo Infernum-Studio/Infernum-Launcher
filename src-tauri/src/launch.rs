@@ -46,7 +46,7 @@ struct QuarantinedPayload<'a> {
     files: &'a [integrity::QuarantinedFile],
 }
 
-const MAX_MONITOR_ERRORS: u32 = 120;
+const RESTORED_POLL: Duration = Duration::from_secs(2);
 
 fn check_cancel(cancel: &CancellationToken) -> AppResult<()> {
     if cancel.is_cancelled() {
@@ -180,7 +180,6 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
     }
     state.set_running(Some(RunningGame {
         event_id: event.id.clone(),
-        instance_id: outcome.instance_id.clone(),
         handle: GameHandle::Spawned {
             uuid: process.uuid,
             java,
@@ -223,7 +222,6 @@ pub async fn restore(app: &AppHandle) {
                 .unwrap_or_else(chrono::Utc::now);
             state.set_running(Some(RunningGame {
                 event_id: saved.event_id,
-                instance_id: saved.instance_id,
                 handle: GameHandle::Restored(saved.process),
                 kill_requested: false,
             }));
@@ -249,15 +247,18 @@ async fn emit_playtime(app: &AppHandle, state: &AppState) {
     let _ = app.emit("playtime://updated", playtime::totals(&state.paths).await);
 }
 
-async fn is_alive(running: &RunningGame) -> theseus::Result<bool> {
+async fn game_exit(running: &RunningGame) {
     match running.handle {
         GameHandle::Spawned { uuid, .. } => {
-            Ok(theseus::process::get_by_instance_id(&running.instance_id)
-                .await?
-                .iter()
-                .any(|p| p.uuid == uuid))
+            if let Err(err) = theseus::process::wait_for(uuid).await {
+                log::error!("could not wait for the game: {err}");
+            }
         }
-        GameHandle::Restored(process) => Ok(process.is_alive()),
+        GameHandle::Restored(process) => {
+            while process.is_alive() {
+                tokio::time::sleep(RESTORED_POLL).await;
+            }
+        }
     }
 }
 
@@ -291,25 +292,13 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
     let Some(running) = state.running() else {
         return;
     };
-    let mut errors = 0;
-    let mut counted = tokio::time::Instant::now();
+    let mut exit = std::pin::pin!(game_exit(&running));
     loop {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        if counted.elapsed() >= playtime::TICK {
-            counted = tokio::time::Instant::now();
-            count_playtime(&state, &running, playtime::Count::Running).await;
-            emit_playtime(&app, &state).await;
-        }
-        match is_alive(&running).await {
-            Ok(true) => errors = 0,
-            Ok(false) => break,
-            Err(err) => {
-                errors += 1;
-                if errors >= MAX_MONITOR_ERRORS {
-                    log::error!("giving up on the process list: {err}");
-                    break;
-                }
-                log::warn!("could not read the process list: {err}");
+        tokio::select! {
+            _ = &mut exit => break,
+            _ = tokio::time::sleep(playtime::TICK) => {
+                count_playtime(&state, &running, playtime::Count::Running).await;
+                emit_playtime(&app, &state).await;
             }
         }
     }
