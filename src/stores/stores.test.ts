@@ -98,32 +98,19 @@ describe('events store', () => {
 describe('live updates', () => {
   const list = (events: unknown[], offline = false) => ({ events, offline })
 
-  it('a refresh replaces the events without a restart', async () => {
+  it('takes the changes found by the backend', async () => {
     const events = useEventsStore()
     mocks.api.eventsList.mockRejectedValue({ code: 'network', message: 'x' })
     await events.load()
     expect(events.error?.code).toBe('network')
 
-    mocks.api.eventsList.mockResolvedValue(list([event('a', 'testing')]))
-    await events.refresh()
-    expect(events.error).toBeNull()
-    mocks.api.eventsList.mockResolvedValue(list([event('a', 'live')]))
-    await events.refresh()
-    expect(events.selected?.status).toBe('live')
-
-    mocks.api.eventsList.mockRejectedValue({ code: 'network', message: 'x' })
-    await events.refresh()
-    expect(events.selected?.id).toBe('a')
-  })
-
-  it('takes the changes found by the backend', async () => {
-    vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn() })
-    const events = useEventsStore()
     await events.keepFresh()
-    mocks.handlers.events!(list([event('a', 'live')], true))
-    expect(events.selected?.id).toBe('a')
+    mocks.handlers.events!(list([event('a', 'testing')], true))
+    expect(events.error).toBeNull()
     expect(events.offline).toBe(true)
-    vi.unstubAllGlobals()
+    mocks.handlers.events!(list([event('a', 'live')]))
+    expect(events.selected?.status).toBe('live')
+    expect(events.offline).toBe(false)
   })
 })
 

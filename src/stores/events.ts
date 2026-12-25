@@ -7,7 +7,6 @@ export const useEventsStore = defineStore('events', () => {
   const offline = ref(false)
   const loading = ref(false)
   const error = ref<AppError | null>(null)
-  let refreshing = false
 
   async function load() {
     loading.value = true
@@ -31,24 +30,7 @@ export const useEventsStore = defineStore('events', () => {
     error.value = null
   }
 
-  async function refresh() {
-    if (loading.value || refreshing) return
-    refreshing = true
-    try {
-      apply(await api.eventsList(true))
-    } catch (err) {
-      error.value = toAppError(err)
-    } finally {
-      refreshing = false
-    }
-  }
-
-  async function keepFresh() {
-    await listenTo.events(apply)
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) void refresh()
-    })
-  }
+  const keepFresh = () => listenTo.events(apply)
 
   const byId = (id: string) => events.value.find((e) => e.id === id)
 
@@ -65,5 +47,5 @@ export const useEventsStore = defineStore('events', () => {
     selectedId.value = id
   }
 
-  return { events, offline, loading, error, load, refresh, keepFresh, byId, selected, select }
+  return { events, offline, loading, error, load, keepFresh, byId, selected, select }
 })

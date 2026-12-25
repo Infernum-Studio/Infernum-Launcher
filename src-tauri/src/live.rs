@@ -5,13 +5,16 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::events::{self, EventsList, Localized};
 use crate::news::{self, NewsItem};
 use crate::state::AppState;
 
-const INTERVAL: Duration = Duration::from_secs(60);
-const IDLE_TICKS: u32 = 2;
+const FOCUSED: Duration = Duration::from_secs(60);
+const UNFOCUSED: Duration = Duration::from_secs(2 * 60);
+const MAINTENANCE: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Default)]
 struct Known(HashMap<String, HashSet<String>>);
@@ -40,17 +43,36 @@ pub async fn run(app: AppHandle) {
     if let Ok(list) = events::list(&paths, false).await {
         check_news(&app, &mut known, &list).await;
     }
-    let mut ticks = 0;
+    let state = app.state::<AppState>();
+    let mut focus = state.focus.subscribe();
+    let mut checked = Instant::now();
+    let mut maintained = checked;
     loop {
-        tokio::time::sleep(INTERVAL).await;
-        ticks += 1;
-        if ticks < IDLE_TICKS && !focused(&app) {
-            continue;
+        next_check(&mut focus, checked).await;
+        checked = Instant::now();
+        if maintained.elapsed() >= MAINTENANCE
+            && let Some(core) = theseus::State::get_if_initialized()
+        {
+            maintained = checked;
+            tauri::async_runtime::spawn(async move { core.maintain().await });
         }
-        ticks = 0;
         if let Ok(list) = events::list(&paths, true).await {
             let _ = app.emit("events://updated", &list);
             check_news(&app, &mut known, &list).await;
+        }
+    }
+}
+
+async fn next_check(focus: &mut watch::Receiver<bool>, checked: Instant) {
+    loop {
+        let interval = if *focus.borrow_and_update() {
+            FOCUSED
+        } else {
+            UNFOCUSED
+        };
+        tokio::select! {
+            _ = tokio::time::sleep_until(checked + interval) => return,
+            Ok(()) = focus.changed() => {}
         }
     }
 }
@@ -70,7 +92,10 @@ async fn check_news(app: &AppHandle, known: &mut Known, list: &EventsList) {
             continue;
         };
         let new = known.take_new(&event.id, items);
-        if new.is_empty() || !state.settings.read().await.news_notifications || focused(app) {
+        if new.is_empty()
+            || !state.settings.read().await.news_notifications
+            || *state.focus.borrow()
+        {
             continue;
         }
         for item in new {
@@ -85,11 +110,6 @@ async fn check_news(app: &AppHandle, known: &mut Known, list: &EventsList) {
             }
         }
     }
-}
-
-fn focused(app: &AppHandle) -> bool {
-    app.get_webview_window("main")
-        .is_some_and(|w| w.is_focused().unwrap_or(false))
 }
 
 fn text(text: &Localized) -> Option<&str> {
@@ -111,6 +131,22 @@ mod tests {
                 .unwrap()
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn waits_less_with_focus_and_checks_when_it_returns() {
+        let (tx, mut focus) = watch::channel(false);
+        let ago = |secs| Instant::now() - Duration::from_secs(secs);
+        let mut due = async |checked| {
+            tokio::time::timeout(Duration::from_millis(50), next_check(&mut focus, checked))
+                .await
+                .is_ok()
+        };
+        assert!(!due(ago(90)).await);
+        assert!(due(ago(120)).await);
+        tx.send_replace(true);
+        assert!(due(ago(90)).await);
+        assert!(!due(ago(30)).await);
     }
 
     #[test]

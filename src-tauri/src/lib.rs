@@ -82,6 +82,14 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(app_state)
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(focused) = event
+                && window.label() == "main"
+            {
+                let state = window.state::<state::AppState>();
+                state.focus.send_replace(*focused);
+            }
+        })
         .setup(|app| {
             log::info!(
                 "Infernum Launcher {} on {}",
