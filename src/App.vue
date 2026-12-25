@@ -15,6 +15,7 @@ import { useNewsStore } from './stores/news'
 import { usePlaytimeStore } from './stores/playtime'
 import { useErrorsStore } from './stores/errors'
 import { useDiscordStore } from './stores/discord'
+import { watchWindowFocus } from './focus'
 
 const router = useRouter()
 const route = useRoute()
@@ -31,6 +32,7 @@ const ready = ref(false)
 watch(() => events.selected, news.sync)
 
 onMounted(async () => {
+  watchWindowFocus().catch(errors.report)
   try {
     await Promise.all([settings.load(), accounts.load(), launch.listenAll()])
     if (!settings.settings?.onboardingDone) await router.replace('/welcome')
