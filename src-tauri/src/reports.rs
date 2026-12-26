@@ -73,7 +73,9 @@ static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         ),
         (re(r"(?i)\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b"), "<ip>"),
         (
-            re(r"(?i)\b(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?\b"),
+            re(
+                r"(?i)\b(?:[0-9][0-9a-f]{0,3}|f[cdf][0-9a-f]{2}|fe[89a-d][0-9a-f])(?::[0-9a-f]{1,4}){0,5}::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?\b",
+            ),
             "<ip>",
         ),
     ]
@@ -423,6 +425,27 @@ mod tests {
             clean("from 2001:0db8:85a3:0000:0000:8a2e:0370:7334 and fe80::1"),
             "from <ip> and <ip>"
         );
+        for ip in [
+            "2a02:9130::abcd",
+            "2001:db8:1:2::3",
+            "fdab:cdef::face",
+            "FF02::1",
+            "64:ff9b::c000:201",
+        ] {
+            assert_eq!(clean(&format!("[{ip}]:25565")), "[<ip>]:25565");
+        }
+    }
+
+    #[test]
+    fn keeps_code_that_looks_like_an_ip() {
+        for code in [
+            "Add::add",
+            "at Foo::Add::add(Foo.java:12)",
+            "Feed::a",
+            "a::b",
+        ] {
+            assert_eq!(clean(code), code);
+        }
     }
 
     #[test]
