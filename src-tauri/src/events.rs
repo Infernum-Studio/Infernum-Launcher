@@ -126,13 +126,17 @@ pub fn is_valid_event_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-fn schema_version(bytes: &[u8]) -> AppResult<u32> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Header {
-        schema_version: u32,
-    }
-    Ok(serde_json::from_slice::<Header>(bytes)?.schema_version)
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Header {
+    schema_version: u32,
+    /// Sube con cada publicación de eventos
+    #[serde(default)]
+    revision: u64,
+}
+
+fn header(bytes: &[u8]) -> AppResult<Header> {
+    Ok(serde_json::from_slice(bytes)?)
 }
 
 fn check_schema(version: u32) -> AppResult<()> {
@@ -146,7 +150,7 @@ fn check_schema(version: u32) -> AppResult<()> {
 }
 
 pub fn parse(bytes: &[u8]) -> AppResult<EventsFile> {
-    check_schema(schema_version(bytes)?)?;
+    check_schema(header(bytes)?.schema_version)?;
     let mut file: EventsFile = serde_json::from_slice(bytes)?;
     file.events.retain(|e| {
         let ok = is_valid_event_id(&e.id);
@@ -238,13 +242,10 @@ async fn list_from(paths: &Paths, refresh: bool, source: &Source) -> AppResult<E
         });
     }
     match fetch(paths, source).await {
-        Ok(file) => {
-            let _ = tokio::fs::remove_file(paths.newer_schema_file()).await;
-            Ok(EventsList {
-                events: visible(file),
-                offline: false,
-            })
-        }
+        Ok(file) => Ok(EventsList {
+            events: visible(file),
+            offline: false,
+        }),
         Err(err) if err.code == "launcher_outdated" => Err(err),
         Err(err) => {
             log::warn!("events refresh failed: {err}");
@@ -265,16 +266,13 @@ async fn fetch(paths: &Paths, source: &Source) -> AppResult<EventsFile> {
     let fetched = crate::net::fetch_if_changed(&source.url, 1024 * 1024, etag).await?;
     let Some(crate::net::Fetched { bytes, etag }) = fetched else {
         let saved = saved.ok_or_else(|| AppError::network("304 without a saved list"))?;
-        return parse(saved.events.as_bytes());
+        return accept(paths, source, saved).await;
     };
     if let Some(mut saved) = saved
         && saved.events.as_bytes() == bytes
     {
-        if saved.etag != etag {
-            saved.etag = etag;
-            saved.save(paths).await?;
-        }
-        return parse(saved.events.as_bytes());
+        saved.etag = etag;
+        return accept(paths, source, saved).await;
     }
     let mut list = SignedList {
         events: String::from_utf8(bytes)
@@ -291,14 +289,48 @@ async fn fetch(paths: &Paths, source: &Source) -> AppResult<EventsFile> {
     }
     // Tiene que firmarse con las 2 claves
     list.verify(source)?;
-    let version = schema_version(list.events.as_bytes())?;
-    if check_schema(version).is_err() {
-        crate::paths::write_atomic(&paths.newer_schema_file(), version.to_string().as_bytes())
-            .await?;
+    accept(paths, source, list).await
+}
+
+static ACCEPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn accept(paths: &Paths, source: &Source, list: SignedList) -> AppResult<EventsFile> {
+    let _guard = ACCEPT_LOCK.lock().await;
+    let new = header(list.events.as_bytes())?;
+    let saved = SignedList::load(paths, source).await;
+    let saved_revision = saved
+        .as_ref()
+        .and_then(|s| header(s.events.as_bytes()).ok())
+        .map_or(0, |h| h.revision);
+    let newer_revision = newer_schema(paths).await.map_or(0, |h| h.revision);
+    let last = saved_revision.max(newer_revision);
+    if new.revision < last {
+        return Err(AppError::new(
+            "events_rollback",
+            format!("events.json revision {} is older than {last}", new.revision),
+        ));
+    }
+    if check_schema(new.schema_version).is_err() {
+        let text = format!("{} {}", new.schema_version, new.revision);
+        crate::paths::write_atomic(&paths.newer_schema_file(), text.as_bytes()).await?;
     }
     let file = parse(list.events.as_bytes())?;
-    list.save(paths).await?;
+    if saved.is_none_or(|s| s.events != list.events || s.etag != list.etag) {
+        list.save(paths).await?;
+    }
+    let _ = tokio::fs::remove_file(paths.newer_schema_file()).await;
     Ok(file)
+}
+
+async fn newer_schema(paths: &Paths) -> Option<Header> {
+    let text = tokio::fs::read_to_string(paths.newer_schema_file())
+        .await
+        .ok()?;
+    let mut parts = text.split_whitespace();
+    Some(Header {
+        schema_version: parts.next()?.parse().ok()?,
+        revision: parts.next().and_then(|r| r.parse().ok()).unwrap_or(0),
+    })
 }
 
 async fn fetch_signature(source: &Source, extension: &str) -> AppResult<String> {
@@ -359,9 +391,8 @@ pub fn verify_mldsa(bytes: &[u8], signature: &[u8], public_key: &str) -> AppResu
 }
 
 pub async fn check_supported(paths: &Paths) -> AppResult<()> {
-    let saved = tokio::fs::read_to_string(paths.newer_schema_file()).await;
-    match saved.ok().and_then(|text| text.trim().parse().ok()) {
-        Some(version) => check_schema(version),
+    match newer_schema(paths).await {
+        Some(newer) => check_schema(newer.schema_version),
         None => Ok(()),
     }
 }
@@ -621,6 +652,48 @@ mod tests {
 
         write_signed(dir.path(), "", "");
         list_from(&paths, true, &source).await.unwrap();
+        check_supported(&paths).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_older_list_is_never_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("root"));
+        let source = source(dir.path(), "", "");
+        let serve = |schema: u32, revision: Option<u64>, id: &str| {
+            let mut list: serde_json::Value =
+                serde_json::from_str(&SIGNED.replace("signed_event", id)).unwrap();
+            list["schemaVersion"] = schema.into();
+            if let Some(revision) = revision {
+                list["revision"] = revision.into();
+            }
+            std::fs::write(dir.path().join("events.json"), list.to_string()).unwrap();
+        };
+        let refresh = async || {
+            let list = list_from(&paths, true, &source).await.unwrap();
+            (list.events[0].id.clone(), list.offline)
+        };
+
+        serve(1, None, "before_revisions");
+        assert_eq!(refresh().await, ("before_revisions".into(), false));
+        serve(1, Some(10), "ten");
+        assert_eq!(refresh().await, ("ten".into(), false));
+        for old in [Some(9), None] {
+            serve(1, old, "old");
+            assert_eq!(refresh().await, ("ten".into(), true), "{old:?}");
+        }
+        serve(1, Some(11), "eleven");
+        assert_eq!(refresh().await, ("eleven".into(), false));
+
+        // Tampoco después al ver una lista con un schema nuevo
+        serve(99, Some(12), "newer");
+        let err = list_from(&paths, true, &source).await.unwrap_err();
+        assert_eq!(err.code, "launcher_outdated");
+        serve(1, Some(11), "eleven");
+        assert_eq!(refresh().await, ("eleven".into(), true));
+        assert!(check_supported(&paths).await.is_err());
+        serve(1, Some(13), "thirteen");
+        assert_eq!(refresh().await, ("thirteen".into(), false));
         check_supported(&paths).await.unwrap();
     }
 
