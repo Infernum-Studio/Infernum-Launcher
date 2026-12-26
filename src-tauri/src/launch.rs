@@ -13,8 +13,8 @@ use crate::game_process::{self, SavedGame};
 use crate::progress::{Reporter, Step};
 use crate::state::{AppState, GameHandle, RunningGame};
 use crate::{
-    access, discord_rpc, integrity, java, mod_status, pack_sync, playtime, private_mods, reports,
-    settings,
+    access, discord_auth, discord_rpc, integrity, java, mod_status, pack_sync, playtime,
+    private_mods, reports, settings,
 };
 
 #[derive(Serialize, Clone)]
@@ -110,8 +110,13 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
         &reporter,
         &cancel,
     )
-    .await?;
-    outcome.allowed_mods.extend(private);
+    .await;
+    if let (Err(err), Some(session)) = (&private, &session)
+        && err.code == "login_required"
+    {
+        discord_auth::forget_rejected(&state.paths, &session.token).await;
+    }
+    outcome.allowed_mods.extend(private?);
     check_cancel(&cancel)?;
 
     reporter.step(Step::Integrity);

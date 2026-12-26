@@ -163,6 +163,14 @@ pub async fn download_from_api(
     download(url, Some(bearer), dest, expected, size, cancel, on_bytes).await
 }
 
+fn denied_code(status: reqwest::StatusCode) -> Option<&'static str> {
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED => Some("login_required"),
+        reqwest::StatusCode::FORBIDDEN => Some("access_denied"),
+        _ => None,
+    }
+}
+
 async fn download(
     url: &str,
     api: Option<Option<&str>>,
@@ -205,15 +213,9 @@ async fn download(
             resp = request.send() => resp?,
         };
         if api.is_some()
-            && matches!(
-                resp.status(),
-                reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
-            )
+            && let Some(code) = denied_code(resp.status())
         {
-            return Err(AppError::new(
-                "access_denied",
-                format!("{url}: {}", resp.status()),
-            ));
+            return Err(AppError::new(code, format!("{url}: {}", resp.status())));
         }
         let resp = resp.error_for_status()?;
         let mut stream = resp.bytes_stream();
@@ -335,6 +337,17 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, "cancelled");
         assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_401_asks_for_login() {
+        use reqwest::StatusCode;
+        assert_eq!(
+            denied_code(StatusCode::UNAUTHORIZED),
+            Some("login_required")
+        );
+        assert_eq!(denied_code(StatusCode::FORBIDDEN), Some("access_denied"));
+        assert_eq!(denied_code(StatusCode::NOT_FOUND), None);
     }
 
     #[test]
