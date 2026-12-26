@@ -17,6 +17,13 @@ pub enum GameHandle {
 }
 
 impl GameHandle {
+    pub fn pid(&self) -> Option<u32> {
+        match self {
+            Self::Spawned { java, .. } => java.map(|j| j.pid),
+            Self::Restored(process) => Some(process.pid),
+        }
+    }
+
     pub fn started_at(&self) -> u64 {
         match self {
             Self::Spawned {
@@ -30,8 +37,10 @@ impl GameHandle {
 #[derive(Debug, Clone)]
 pub struct RunningGame {
     pub event_id: String,
+    pub account_id: Option<String>,
     pub handle: GameHandle,
     pub kill_requested: bool,
+    pub place: Option<crate::mod_status::Place>,
 }
 
 pub struct AppState {
@@ -99,6 +108,17 @@ impl AppState {
 
     pub fn running(&self) -> Option<RunningGame> {
         self.running.lock().expect("running lock").clone()
+    }
+
+    pub fn set_place(&self, place: Option<crate::mod_status::Place>) -> bool {
+        let mut running = self.running.lock().expect("running lock");
+        match running.as_mut() {
+            Some(game) if game.place != place => {
+                game.place = place;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn set_running(&self, value: Option<RunningGame>) {

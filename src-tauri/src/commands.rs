@@ -318,11 +318,8 @@ pub async fn game_status(app: AppHandle, state: State<'_, AppState>) -> AppResul
     })
 }
 
-// Minutos jugados por evento
 #[tauri::command]
-pub async fn playtime_list(
-    state: State<'_, AppState>,
-) -> AppResult<std::collections::BTreeMap<String, i64>> {
+pub async fn playtime_list(state: State<'_, AppState>) -> AppResult<crate::playtime::Totals> {
     Ok(crate::playtime::totals(&state.paths).await)
 }
 

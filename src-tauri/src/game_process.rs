@@ -16,6 +16,8 @@ pub struct GameProcess {
 #[serde(rename_all = "camelCase")]
 pub struct SavedGame {
     pub event_id: String,
+    #[serde(default)]
+    pub account_id: Option<String>,
     pub instance_id: String,
     pub game_dir: PathBuf,
     pub process: GameProcess,
@@ -146,6 +148,7 @@ mod tests {
         assert!(load(&paths).await.is_none());
         let game = SavedGame {
             event_id: "hellcraft2".into(),
+            account_id: Some("b50ad385-829d-3141-a216-7e7d7539ba7f".into()),
             instance_id: "local:x".into(),
             game_dir: dir.path().join("game"),
             process: me(),

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::watch;
 
+use crate::mod_status::Place;
 use crate::state::AppState;
 
 const RETRY: Duration = Duration::from_secs(60);
@@ -27,6 +28,7 @@ pub enum Presence {
         image: Option<String>,
         text: Option<String>,
         since: u64,
+        place: Option<Place>,
     },
 }
 
@@ -43,8 +45,15 @@ impl Presence {
                 image,
                 text,
                 since,
+                place,
             } => {
-                let mut activity = json!({ "details": name, "timestamps": { "start": since } });
+                let mut activity = json!({ "name": name, "timestamps": { "start": since } });
+                if let Some(place) = place {
+                    activity["details"] = json!(match place {
+                        Place::Menu => "En el menú",
+                        Place::Server => "En el servidor",
+                    });
+                }
                 if let Some(image) = image {
                     activity["assets"] = json!({ "large_image": image });
                     if let Some(text) = text {
@@ -73,6 +82,7 @@ pub async fn refresh(state: &AppState) {
             image: discord.large_image,
             text: discord.large_text,
             since: running.handle.started_at(),
+            place: running.place,
         }
     } else {
         Presence::Idle
@@ -251,6 +261,7 @@ mod tests {
             image: Some("hc2".into()),
             text: None,
             since: 1_790_000_000,
+            place: Some(Place::Server),
         }
     }
 
@@ -288,7 +299,8 @@ mod tests {
         assert_eq!(
             game["args"]["activity"],
             json!({
-                "details": "HellCraft 2",
+                "name": "HellCraft 2",
+                "details": "En el servidor",
                 "timestamps": { "start": 1_790_000_000 },
                 "assets": { "large_image": "hc2" },
             })

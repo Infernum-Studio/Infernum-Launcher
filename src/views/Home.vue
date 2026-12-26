@@ -42,7 +42,7 @@ const newsOpen = ref(false)
 const event = computed(() => events.selected)
 const title = computed(() => (event.value ? eventName(event.value, locale.value) : null))
 
-const played = computed(() => (event.value && playtime.minutes[event.value.id]) || 0)
+const played = computed(() => event.value ? playtime.played(accounts.activeId, event.value.id) : 0)
 
 const accent = computed(() => {
   const a = event.value?.art.accent

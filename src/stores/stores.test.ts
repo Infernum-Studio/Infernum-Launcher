@@ -122,13 +122,16 @@ describe('live updates', () => {
 })
 
 describe('playtime', () => {
-  it('starts with the saved minutes and follows the game', async () => {
-    mocks.api.playtimeList.mockResolvedValue({ hc: 1 })
+  it('shows the time of each account and follows the game', async () => {
+    mocks.api.playtimeList.mockResolvedValue({ ana: { hc: 1 } })
     const playtime = usePlaytimeStore()
     await playtime.load()
-    expect(playtime.minutes).toEqual({ hc: 1 })
-    mocks.handlers.playtime!({ hc: 2 })
-    expect(playtime.minutes).toEqual({ hc: 2 })
+    expect(playtime.played('ana', 'hc')).toBe(1)
+    expect(playtime.played('leo', 'hc')).toBe(0)
+    expect(playtime.played(null, 'hc')).toBe(0)
+    mocks.handlers.playtime!({ ana: { hc: 2 }, leo: { hc: 5 } })
+    expect(playtime.played('ana', 'hc')).toBe(2)
+    expect(playtime.played('leo', 'hc')).toBe(5)
   })
 
   it('formats hours and minutes', () => {

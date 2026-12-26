@@ -14,6 +14,7 @@ mod integrity;
 mod java;
 mod launch;
 mod live;
+mod mod_status;
 mod net;
 mod news;
 mod pack_sync;
@@ -103,7 +104,6 @@ pub fn run() {
                 let state = handle.state::<state::AppState>();
                 tauri::async_runtime::spawn(discord_rpc::run(state.presence.subscribe()));
                 discord_rpc::refresh(&state).await;
-                playtime::send(&state.paths).await;
             });
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
