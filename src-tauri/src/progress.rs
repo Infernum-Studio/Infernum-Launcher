@@ -34,7 +34,7 @@ struct ProgressPayload<'a> {
 pub struct Reporter {
     app: Option<AppHandle>,
     event_id: String,
-    last: Arc<Mutex<Option<(Step, Instant)>>>,
+    last: Arc<Mutex<Option<(Step, bool, Instant)>>>,
 }
 
 impl Reporter {
@@ -58,15 +58,15 @@ impl Reporter {
     fn should_emit(&self, step: Step, percent: Option<f32>) -> bool {
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        let partial = percent.is_some_and(|p| p < 100.0);
-        if partial
-            && let Some((last_step, at)) = *last
+        let unknown = percent.is_none();
+        if let Some((last_step, last_unknown, at)) = *last
             && last_step == step
+            && percent.map_or(last_unknown, |p| p < 100.0)
             && now.duration_since(at) < MIN_INTERVAL
         {
             return false;
         }
-        *last = Some((step, now));
+        *last = Some((step, unknown, now));
         true
     }
 
@@ -119,6 +119,7 @@ mod tests {
             "a new step always shown"
         );
         assert!(r.should_emit(Step::Java, None), "step changes always shown");
+        assert!(!r.should_emit(Step::Java, None), "sin tamaño conocido");
         std::thread::sleep(MIN_INTERVAL);
         assert!(r.should_emit(Step::Java, Some(4.0)));
     }

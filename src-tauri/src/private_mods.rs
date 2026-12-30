@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::{AppError, AppResult};
 use crate::events::{Event, PrivateMod, is_valid_event_id};
+use crate::integrity::fold_case;
 use crate::net::{self, Expected, Size};
 use crate::pack_sync::{EventState, safe_version};
 use crate::paths::Paths;
@@ -198,10 +199,13 @@ async fn sync_from(
         state.save(paths, &event.id).await?;
     }
 
-    let current: HashSet<String> = wanted.keys().map(|k| same_name_key(k)).collect();
+    let keep: HashSet<String> = wanted
+        .keys()
+        .chain(pack_mods)
+        .map(|k| fold_case(k))
+        .collect();
     for old in state.private_files.keys() {
-        let key = same_name_key(old);
-        if current.contains(&key) || pack_keys.contains(&key) {
+        if keep.contains(&fold_case(old)) {
             continue;
         }
         if let Some(target) = crate::paths::safe_join(game_dir, old)
@@ -341,6 +345,20 @@ mod tests {
             ["mods/a.jar"],
             "revoke() tiene que poder borrar a.jar"
         );
+    }
+
+    #[tokio::test]
+    async fn renaming_only_the_case_leaves_one_jar() {
+        let s = Setup::new();
+        s.serve("1.0.0", JAR);
+        s.serve("1.0.1", JAR);
+        let old = event("1.0.0", vec![private_mod("HC2.jar", JAR)]);
+        s.run(&old, &[]).await.unwrap();
+        let new = event("1.0.1", vec![private_mod("hc2.jar", JAR)]);
+        s.run(&new, &[]).await.unwrap();
+        assert_eq!(s.mods().len(), 1);
+        #[cfg(target_os = "linux")]
+        assert_eq!(s.mods(), ["hc2.jar"]);
     }
 
     #[tokio::test]
