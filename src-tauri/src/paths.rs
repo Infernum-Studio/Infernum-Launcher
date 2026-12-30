@@ -52,6 +52,9 @@ impl Paths {
     pub fn instances_dir(&self) -> PathBuf {
         self.root.join("theseus").join("profiles")
     }
+    pub fn updates_dir(&self) -> PathBuf {
+        self.root.join("updates")
+    }
     pub fn tmp_dir(&self) -> PathBuf {
         self.root.join("tmp")
     }

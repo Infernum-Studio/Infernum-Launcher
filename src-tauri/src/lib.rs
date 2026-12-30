@@ -24,9 +24,11 @@ mod private_mods;
 mod progress;
 mod reports;
 mod settings;
+mod signature;
 mod state;
+mod updater;
 
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
 
 pub fn data_root() -> std::path::PathBuf {
@@ -38,6 +40,43 @@ pub fn data_root() -> std::path::PathBuf {
     dirs::data_dir()
         .expect("no user data directory")
         .join(config::APP_IDENTIFIER)
+}
+
+pub(crate) fn open_main(app: &AppHandle) -> tauri::Result<()> {
+    if app.get_webview_window("main").is_some() {
+        return Ok(());
+    }
+    let config = app.config().app.windows.iter().find(|w| w.label == "main");
+    let config = config.expect("main window in tauri.conf.json");
+    tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+
+    tauri::async_runtime::spawn(live::run(app.clone()));
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        launch::restore(&handle).await;
+        let state = handle.state::<state::AppState>();
+        tauri::async_runtime::spawn(discord_rpc::run(state.presence.subscribe()));
+        discord_rpc::refresh(&state).await;
+    });
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = handle.state::<state::AppState>().theseus().await {
+            log::error!("theseus init failed: {err}");
+        }
+        if cfg!(debug_assertions)
+            && let Ok(event_id) = std::env::var("INFERNUM_AUTOPLAY")
+        {
+            let paths = handle.state::<state::AppState>().paths.clone();
+            if let Err(err) = events::list(&paths, true).await {
+                log::error!("autoplay: events refresh failed: {err}");
+            }
+            match launch::play(handle.clone(), event_id).await {
+                Ok(()) => log::info!("autoplay: game started"),
+                Err(err) => log::error!("autoplay: play failed: {err}"),
+            }
+        }
+    });
+    Ok(())
 }
 
 pub fn run() {
@@ -97,32 +136,11 @@ pub fn run() {
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS
             );
-            tauri::async_runtime::spawn(live::run(app.handle().clone()));
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                launch::restore(&handle).await;
-                let state = handle.state::<state::AppState>();
-                tauri::async_runtime::spawn(discord_rpc::run(state.presence.subscribe()));
-                discord_rpc::refresh(&state).await;
-            });
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                if let Err(err) = handle.state::<state::AppState>().theseus().await {
-                    log::error!("theseus init failed: {err}");
-                }
-                if cfg!(debug_assertions)
-                    && let Ok(event_id) = std::env::var("INFERNUM_AUTOPLAY")
-                {
-                    let paths = handle.state::<state::AppState>().paths.clone();
-                    if let Err(err) = events::list(&paths, true).await {
-                        log::error!("autoplay: events refresh failed: {err}");
-                    }
-                    match launch::play(handle.clone(), event_id).await {
-                        Ok(()) => log::info!("autoplay: game started"),
-                        Err(err) => log::error!("autoplay: play failed: {err}"),
-                    }
-                }
-            });
+            if updater::enabled() {
+                updater::open_splash(app.handle())?;
+            } else {
+                open_main(app.handle())?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -149,6 +167,9 @@ pub fn run() {
             commands::playtime_list,
             commands::open_folder,
             commands::open_link,
+            updater::update_run,
+            updater::update_check,
+            updater::update_restart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

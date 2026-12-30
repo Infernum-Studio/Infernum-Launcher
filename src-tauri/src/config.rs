@@ -49,6 +49,37 @@ const _: () = assert!(
      usa EVENTS_MLDSA_PUBLIC_KEY en config.rs o compila con INFERNUM_EVENTS_MLDSA_PUBKEY"
 );
 
+pub const UPDATES_PUBLIC_KEY: &str = include_str!("../keys/updates.pub");
+pub const UPDATES_MLDSA_PUBLIC_KEY: &str = include_str!("../keys/updates.mldsa.pub");
+
+const _: () = assert!(
+    UPDATES_PUBLIC_KEY.is_empty() == UPDATES_MLDSA_PUBLIC_KEY.is_empty(),
+    "falta una de las dos claves de src-tauri/keys"
+);
+
+pub const DOWNLOADS_URL: &str =
+    "https://github.com/Infernum-Studio/Infernum-Launcher/releases/latest";
+
+pub fn update_source() -> Option<crate::updater::Source> {
+    let url = if cfg!(debug_assertions) {
+        std::env::var("INFERNUM_UPDATE_URL").ok()?
+    } else {
+        format!("{DOWNLOADS_URL}/download/latest.json")
+    };
+    let key = |var: &str, built_in: &str| {
+        std::env::var(var)
+            .ok()
+            .filter(|_| cfg!(debug_assertions))
+            .unwrap_or_else(|| built_in.to_string())
+    };
+    let source = crate::updater::Source {
+        url,
+        public_key: key("INFERNUM_UPDATES_PUBKEY", UPDATES_PUBLIC_KEY),
+        mldsa_key: key("INFERNUM_UPDATES_MLDSA_PUBKEY", UPDATES_MLDSA_PUBLIC_KEY),
+    };
+    (!source.public_key.is_empty()).then_some(source)
+}
+
 pub fn events_url() -> String {
     if cfg!(debug_assertions)
         && let Ok(url) = std::env::var("INFERNUM_EVENTS_URL")

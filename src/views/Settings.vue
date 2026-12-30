@@ -52,6 +52,25 @@ async function saveJvmArgs() {
   }
 }
 
+const checking = ref(false)
+const update = ref<Awaited<ReturnType<typeof api.updateCheck>>>()
+
+async function checkUpdate() {
+  checking.value = true
+  update.value = undefined
+  try {
+    update.value = await api.updateCheck()
+  } catch (err) {
+    errors.report(err)
+  } finally {
+    checking.value = false
+  }
+}
+
+function installUpdate() {
+  const action = update.value?.manual ? api.openLink('downloads') : api.updateRestart()
+  action.catch(errors.report)
+}
 </script>
 
 <template>
@@ -99,6 +118,21 @@ async function saveJvmArgs() {
           <button class="btn-ghost" @click="api.openFolder('instances').catch(errors.report)">{{ $t('event.openGameFolder') }}</button>
           <button v-if="events.selected" class="btn-ghost" @click="api.openFolder('logs', events.selected.id).catch(errors.report)">{{ $t('event.openLogs') }}</button>
           <button class="btn-ghost" @click="api.openFolder('launcherLogs').catch(errors.report)">{{ $t('settings.launcherLogs') }}</button>
+        </div>
+      </SettingRow>
+
+      <SettingRow :title="$t('update.title')">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button v-if="update" class="btn-primary" @click="installUpdate">
+            {{ $t(update.manual ? 'update.download' : 'update.install') }}
+          </button>
+          <button v-else class="btn-ghost" :disabled="checking" @click="checkUpdate">
+            {{ $t(checking ? 'update.checking' : 'update.check') }}
+          </button>
+          <p class="text-sm text-muted" role="status">
+            <template v-if="update">{{ $t('update.available', { version: update.version }) }}</template>
+            <template v-else-if="update === null">{{ $t('update.upToDate') }}</template>
+          </p>
         </div>
       </SettingRow>
     </div>

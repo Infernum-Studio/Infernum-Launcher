@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Infernum Launcher",
         "width": 1100,
         "height": 680,

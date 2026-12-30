@@ -29,6 +29,7 @@ export const SELF_EXPLANATORY: ReadonlySet<string> = new Set([
   'msa_login_required',
   'account_not_found',
   'discord_port_busy',
+  'updates_disabled',
 ])
 
 export function showsDetails(code: string): boolean {

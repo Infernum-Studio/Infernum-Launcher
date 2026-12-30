@@ -368,6 +368,7 @@ pub async fn open_folder(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LinkKind {
+    Downloads,
     Discord,
     Twitter,
 }
@@ -375,6 +376,7 @@ pub enum LinkKind {
 #[tauri::command]
 pub fn open_link(link: LinkKind) -> AppResult<()> {
     let url = match link {
+        LinkKind::Downloads => crate::config::DOWNLOADS_URL,
         LinkKind::Discord => crate::config::DISCORD_INVITE_URL,
         LinkKind::Twitter => crate::config::TWITTER_URL,
     };

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 
 export interface AppError {
@@ -118,6 +118,11 @@ export type DiscordLoginOutcome =
   | { status: 'loggedIn'; session: DiscordSession }
   | { status: 'cancelled' | 'denied' | 'timedOut' | 'replaced' }
 
+export type UpdateStatus =
+  | { state: 'checking' }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'installing' | 'manual'; version: string }
+
 export type FolderKind = 'instances' | 'logs' | 'screenshots' | 'quarantine' | 'launcherLogs'
 
 export const api = {
@@ -133,7 +138,7 @@ export const api = {
   accountsSetActive: (id: string) => call<AccountsList>('accounts_set_active', { id }),
   accountsLoginMicrosoft: () => call<AccountsList | null>('accounts_login_microsoft'),
   accountSkin: (id: string) => call<{ dataUrl: string; slim: boolean }>('account_skin', { id }),
-  openLink: (link: 'discord' | 'twitter') => call<void>('open_link', { link }),
+  openLink: (link: 'discord' | 'twitter' | 'downloads') => call<void>('open_link', { link }),
   discordSession: () => call<DiscordSession | null>('discord_session'),
   discordLogin: () => call<DiscordLoginOutcome>('discord_login'),
   discordCancelLogin: () => call<void>('discord_cancel_login'),
@@ -144,6 +149,10 @@ export const api = {
   gameStatus: () => call<{ runningEvent: string | null }>('game_status'),
   playtimeList: () => call<Playtime>('playtime_list'),
   openFolder: (kind: FolderKind, eventId?: string) => call<void>('open_folder', { kind, eventId }),
+  updateCheck: () => call<{ version: string; manual: boolean } | null>('update_check'),
+  updateRestart: () => call<void>('update_restart'),
+  updateRun: (onStatus: (status: UpdateStatus) => void) =>
+    call<void>('update_run', { onStatus: new Channel<UpdateStatus>(onStatus) }),
 }
 
 

@@ -84,7 +84,8 @@ async fn next_check(focus: &mut watch::Receiver<bool>, checked: Instant) {
 }
 
 pub fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    let window = app.get_webview_window("main");
+    if let Some(window) = window.or_else(|| app.get_webview_window("splash")) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();

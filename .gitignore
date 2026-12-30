@@ -5,3 +5,4 @@ dist/
 *.log
 src-tauri/gen/
 src-tauri/.cargo/config.toml
+__pycache__/

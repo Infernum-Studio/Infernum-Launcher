@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::paths::Paths;
+use crate::signature::{verify_minisign, verify_mldsa};
 
 pub type Localized = BTreeMap<String, String>;
 
@@ -184,10 +185,9 @@ impl SignedList {
         let bytes = self.events.as_bytes();
         match (source.public_key.is_empty(), source.mldsa_key.is_empty()) {
             (true, true) => Ok(()),
-            (false, false) => {
-                verify_signature(bytes, self.minisign.as_bytes(), &source.public_key)?;
-                verify_mldsa(bytes, self.mldsa.as_bytes(), &source.mldsa_key)
-            }
+            (false, false) => verify_minisign(bytes, &self.minisign, &source.public_key)
+                .and_then(|()| verify_mldsa(bytes, MLDSA_CONTEXT, &self.mldsa, &source.mldsa_key))
+                .map_err(|err| bad_signature(format!("events.json: {err}"))),
             _ => Err(bad_signature("only one of the two events.json keys is set")),
         }
     }
@@ -343,52 +343,7 @@ fn bad_signature(message: impl Into<String>) -> AppError {
     AppError::new("events_signature", message)
 }
 
-fn minisign_text(raw: &[u8]) -> Option<String> {
-    use base64::Engine;
-    let text = std::str::from_utf8(raw).ok()?.trim();
-    if text.starts_with("untrusted comment:") {
-        return Some(text.to_string());
-    }
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(text)
-        .ok()?;
-    String::from_utf8(decoded).ok()
-}
-
-pub fn verify_signature(bytes: &[u8], signature: &[u8], public_key: &str) -> AppResult<()> {
-    let key = minisign_text(public_key.as_bytes())
-        .and_then(|t| minisign_verify::PublicKey::decode(&t).ok())
-        .ok_or_else(|| bad_signature("the built-in events.json public key is invalid"))?;
-    let signature = minisign_text(signature)
-        .and_then(|t| minisign_verify::Signature::decode(&t).ok())
-        .ok_or_else(|| bad_signature("events.json.sig is not a minisign signature"))?;
-    key.verify(bytes, &signature, false)
-        .map_err(|err| bad_signature(format!("events.json signature: {err}")))
-}
-
 const MLDSA_CONTEXT: &[u8] = b"infernum-events-v1";
-
-fn decode_base64(raw: &[u8]) -> Option<Vec<u8>> {
-    use base64::Engine;
-    let text = std::str::from_utf8(raw).ok()?.trim();
-    base64::engine::general_purpose::STANDARD.decode(text).ok()
-}
-
-pub fn verify_mldsa(bytes: &[u8], signature: &[u8], public_key: &str) -> AppResult<()> {
-    use ml_dsa::{EncodedVerifyingKey, MlDsa87, Signature, VerifyingKey};
-    let key = decode_base64(public_key.as_bytes())
-        .and_then(|raw| EncodedVerifyingKey::<MlDsa87>::try_from(raw.as_slice()).ok())
-        .map(|enc| VerifyingKey::<MlDsa87>::decode(&enc))
-        .ok_or_else(|| bad_signature("the built-in events.json ML-DSA key is invalid"))?;
-    let signature = decode_base64(signature)
-        .and_then(|raw| Signature::<MlDsa87>::try_from(raw.as_slice()).ok())
-        .ok_or_else(|| bad_signature("events.json.mldsa.sig is not an ML-DSA-87 signature"))?;
-    if key.verify_with_context(bytes, MLDSA_CONTEXT, &signature) {
-        Ok(())
-    } else {
-        Err(bad_signature("events.json ML-DSA signature does not match"))
-    }
-}
 
 pub async fn check_supported(paths: &Paths) -> AppResult<()> {
     match newer_schema(paths).await {
@@ -436,16 +391,12 @@ mod tests {
 
     #[test]
     fn accepts_only_validly_signed_events() {
-        verify_signature(SIGNED.as_bytes(), SIGNATURE.as_bytes(), TEST_KEY).unwrap();
+        verify_minisign(SIGNED.as_bytes(), SIGNATURE, TEST_KEY).unwrap();
 
         let tampered = SIGNED.replace("\"ab\"", "\"cd\"");
-        let err = verify_signature(tampered.as_bytes(), SIGNATURE.as_bytes(), TEST_KEY);
-        assert_eq!(err.unwrap_err().code, "events_signature");
-
-        let err = verify_signature(SIGNED.as_bytes(), b"garbage", TEST_KEY);
-        assert_eq!(err.unwrap_err().code, "events_signature");
-        let err = verify_signature(SIGNED.as_bytes(), SIGNATURE.as_bytes(), "bad key");
-        assert_eq!(err.unwrap_err().code, "events_signature");
+        assert!(verify_minisign(tampered.as_bytes(), SIGNATURE, TEST_KEY).is_err());
+        assert!(verify_minisign(SIGNED.as_bytes(), "garbage", TEST_KEY).is_err());
+        assert!(verify_minisign(SIGNED.as_bytes(), SIGNATURE, "bad key").is_err());
     }
 
     const MLDSA_KEY: &str = include_str!("testdata/test.mldsa.pub");
@@ -454,27 +405,24 @@ mod tests {
 
     #[test]
     fn accepts_only_valid_mldsa_signatures() {
-        verify_mldsa(SIGNED.as_bytes(), MLDSA_SIGNATURE.as_bytes(), MLDSA_KEY).unwrap();
-
-        let rejected = |bytes: &[u8], signature: &[u8], key: &str| {
-            let err = verify_mldsa(bytes, signature, key).unwrap_err();
-            assert_eq!(err.code, "events_signature");
+        let check = |bytes: &[u8], signature: &str, key: &str| {
+            verify_mldsa(bytes, MLDSA_CONTEXT, signature, key)
         };
+        let signed = SIGNED.as_bytes();
+        check(signed, MLDSA_SIGNATURE, MLDSA_KEY).unwrap();
+
         let tampered = SIGNED.replace("\"ab\"", "\"cd\"");
-        rejected(tampered.as_bytes(), MLDSA_SIGNATURE.as_bytes(), MLDSA_KEY);
-        rejected(
-            SIGNED.as_bytes(),
-            MLDSA_SIGNATURE.as_bytes(),
-            MLDSA_OTHER_KEY,
-        );
-        rejected(SIGNED.as_bytes(), SIGNATURE.as_bytes(), MLDSA_KEY);
-        rejected(SIGNED.as_bytes(), MLDSA_SIGNATURE.as_bytes(), TEST_KEY);
+        assert!(check(tampered.as_bytes(), MLDSA_SIGNATURE, MLDSA_KEY).is_err());
+        assert!(check(signed, MLDSA_SIGNATURE, MLDSA_OTHER_KEY).is_err());
+        assert!(check(signed, SIGNATURE, MLDSA_KEY).is_err());
+        assert!(check(signed, MLDSA_SIGNATURE, TEST_KEY).is_err());
+        assert!(verify_mldsa(signed, b"other", MLDSA_SIGNATURE, MLDSA_KEY).is_err());
 
         use base64::Engine;
         let b64 = base64::engine::general_purpose::STANDARD;
         let mut raw = b64.decode(MLDSA_SIGNATURE.trim()).unwrap();
         raw[100] ^= 1;
-        rejected(SIGNED.as_bytes(), b64.encode(&raw).as_bytes(), MLDSA_KEY);
+        assert!(check(signed, &b64.encode(&raw), MLDSA_KEY).is_err());
     }
 
     fn source(dir: &std::path::Path, public_key: &str, mldsa_key: &str) -> Source {
