@@ -72,6 +72,9 @@ canvas {
 
 @layer base {
   :focus-visible {
+    outline: none;
+  }
+  .keyboard :focus-visible {
     outline: 2px solid color-mix(in srgb, var(--color-ember) 75%, transparent);
     outline-offset: 2px;
   }
@@ -215,7 +218,7 @@ canvas {
     0 1px 4px rgb(0 0 0 / 0.4),
     0 0 0 5px rgb(255 255 255 / 0.12);
 }
-.range:focus-visible::-webkit-slider-thumb {
+.keyboard .range:focus-visible::-webkit-slider-thumb {
   box-shadow:
     0 1px 4px rgb(0 0 0 / 0.4),
     0 0 0 3px color-mix(in srgb, var(--color-ember) 75%, transparent);

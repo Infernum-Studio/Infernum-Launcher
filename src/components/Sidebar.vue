@@ -153,6 +153,17 @@ const links = [
 .sub-item.active::before {
   transform: translateY(-50%) scaleY(1);
 }
+.keyboard .sub-item:focus-visible {
+  outline: none;
+}
+.keyboard .sub-item:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 1px 2px 1px 9px;
+  border: 2px solid color-mix(in srgb, var(--color-ember) 75%, transparent);
+  border-radius: 8px;
+  pointer-events: none;
+}
 .social {
   display: grid;
   place-items: center;
