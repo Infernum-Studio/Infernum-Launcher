@@ -53,7 +53,7 @@ class SigningKey:
         except (binascii.Error, ValueError):
             seeds = b""
         if len(seeds) != 64:
-            raise UpdateError(f"{KEY_ENV} falta o no es válida (mira update key en el README)")
+            raise UpdateError(f"{KEY_ENV} falta o no es válida")
         return cls(seeds)
 
     def public_files(self) -> dict[str, str]:

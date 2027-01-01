@@ -27,7 +27,6 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::El tag es $GITHUB_REF_NAME y Cargo.toml tiene $version"; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::El tag no está en main"; exit 1; }
-          [ -s src-tauri/keys/updates.pub ] && [ -s src-tauri/keys/updates.mldsa.pub ] || { echo "::error::Faltan las claves de src-tauri/keys (README, Update key)"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   bundles:
