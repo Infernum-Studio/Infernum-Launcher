@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 
 export interface AppError {
@@ -39,6 +39,7 @@ export interface Settings {
   discordRpc: boolean
   closeOnLaunch: boolean
   logReports: boolean
+  newsNotifications: boolean
   activeAccount: string | null
   accounts: Account[]
 }
@@ -46,7 +47,14 @@ export interface Settings {
 export type SettingsPatch = Partial<
   Pick<
     Settings,
-    'onboardingDone' | 'language' | 'ramMb' | 'jvmArgs' | 'discordRpc' | 'closeOnLaunch' | 'logReports'
+    | 'onboardingDone'
+    | 'language'
+    | 'ramMb'
+    | 'jvmArgs'
+    | 'discordRpc'
+    | 'closeOnLaunch'
+    | 'logReports'
+    | 'newsNotifications'
   >
 >
 
@@ -69,13 +77,27 @@ export interface InfernumEvent {
   packVersion: string
   ram?: { minMb: number; recommendedMb: number } | null
   startsAt?: string | null
-  newsUrl?: string | null
+  newsSha512?: string | null
   art: { background?: string | null; logo?: string | null; accent?: string | null }
 }
 
-export function eventName(e: InfernumEvent, lang: string): string | null {
-  return e.name[lang as Language] ?? e.name.es ?? Object.values(e.name)[0] ?? null
+export interface NewsItem {
+  id: string
+  date: string
+  title: Localized
+  body: Localized
+  image?: string | null
 }
+
+export function localized(text: Localized, lang: string): string | null {
+  return text[lang as Language] ?? text.es ?? Object.values(text)[0] ?? null
+}
+
+export function eventName(e: InfernumEvent, lang: string): string | null {
+  return localized(e.name, lang)
+}
+
+export type Playtime = Record<string, Record<string, number>>
 
 export interface EventsList {
   events: InfernumEvent[]
@@ -87,25 +109,50 @@ export interface AccountsList {
   active: string | null
 }
 
-export type FolderKind = 'game' | 'logs' | 'screenshots' | 'quarantine' | 'launcherLogs'
+export interface DiscordSession {
+  user: { id: string; name: string }
+  expiresAt: string
+}
+
+export type DiscordLoginOutcome =
+  | { status: 'loggedIn'; session: DiscordSession }
+  | { status: 'cancelled' | 'denied' | 'timedOut' | 'replaced' }
+
+export type UpdateStatus =
+  | { state: 'checking' }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'installing' | 'manual'; version: string }
+
+export type FolderKind = 'instances' | 'logs' | 'screenshots' | 'quarantine' | 'launcherLogs'
 
 export const api = {
   settingsGet: () => call<Settings>('settings_get'),
   settingsSet: (patch: SettingsPatch) => call<Settings>('settings_set', { patch }),
   systemInfo: () => call<SystemInfo>('system_info'),
   eventsList: (refresh: boolean) => call<EventsList>('events_list', { refresh }),
+  newsList: (eventId: string) => call<NewsItem[]>('news_list', { eventId }),
+  openNewsLink: (eventId: string, url: string) => call<void>('open_news_link', { eventId, url }),
   accountsList: () => call<AccountsList>('accounts_list'),
   accountsAddOffline: (name: string) => call<AccountsList>('accounts_add_offline', { name }),
   accountsRemove: (id: string) => call<AccountsList>('accounts_remove', { id }),
   accountsSetActive: (id: string) => call<AccountsList>('accounts_set_active', { id }),
   accountsLoginMicrosoft: () => call<AccountsList | null>('accounts_login_microsoft'),
   accountSkin: (id: string) => call<{ dataUrl: string; slim: boolean }>('account_skin', { id }),
-  openLink: (link: 'discord' | 'twitter') => call<void>('open_link', { link }),
+  openLink: (link: 'discord' | 'twitter' | 'downloads') => call<void>('open_link', { link }),
+  discordSession: () => call<DiscordSession | null>('discord_session'),
+  discordLogin: () => call<DiscordLoginOutcome>('discord_login'),
+  discordCancelLogin: () => call<void>('discord_cancel_login'),
+  discordLogout: () => call<void>('discord_logout'),
   play: (eventId: string) => call<void>('play', { eventId }),
   cancelInstall: () => call<void>('cancel_install'),
   killGame: () => call<void>('kill_game'),
   gameStatus: () => call<{ runningEvent: string | null }>('game_status'),
+  playtimeList: () => call<Playtime>('playtime_list'),
   openFolder: (kind: FolderKind, eventId?: string) => call<void>('open_folder', { kind, eventId }),
+  updateCheck: () => call<{ version: string; manual: boolean } | null>('update_check'),
+  updateRestart: () => call<void>('update_restart'),
+  updateRun: (onStatus: (status: UpdateStatus) => void) =>
+    call<void>('update_run', { onStatus: new Channel<UpdateStatus>(onStatus) }),
 }
 
 
@@ -114,9 +161,12 @@ export type ProgressStep =
   | 'java'
   | 'pack'
   | 'minecraft'
+  | 'loader'
   | 'mods'
+  | 'privateMods'
   | 'integrity'
   | 'launching'
+  | 'cancelling'
 
 export interface ProgressPayload {
   eventId: string
@@ -132,6 +182,10 @@ export interface QuarantinedPayload {
 }
 
 export const listenTo = {
+  events: (cb: (list: EventsList) => void) => listen<EventsList>('events://updated', (e) => cb(e.payload)),
+  outdated: (cb: (error: AppError) => void) => listen<AppError>('events://outdated', (e) => cb(e.payload)),
+  playtime: (cb: (minutes: Playtime) => void) =>
+    listen<Playtime>('playtime://updated', (e) => cb(e.payload)),
   progress: (cb: (p: ProgressPayload) => void): Promise<UnlistenFn> =>
     listen<ProgressPayload>('launch://progress', (e) => cb(e.payload)),
   started: (cb: (p: { eventId: string; processId: string }) => void) =>

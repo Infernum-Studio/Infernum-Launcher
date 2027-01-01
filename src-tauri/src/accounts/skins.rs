@@ -162,7 +162,10 @@ mod tests {
         assert_eq!(java_uuid_hash(uuid), -1);
         assert_eq!(
             default_skin(uuid),
-            DEFAULT_SKINS[(-1i32).rem_euclid(18) as usize]
+            (
+                "f5dddb41dcafef616e959c2817808e0be741c89ffbfed39134a13e75b811863d",
+                false
+            )
         );
     }
 }

@@ -9,9 +9,13 @@ use tokio_util::sync::CancellationToken;
 use crate::accounts::{AccountKind, microsoft};
 use crate::error::{AppError, AppResult};
 use crate::events::{self, EventStatus};
+use crate::game_process::{self, SavedGame};
 use crate::progress::{Reporter, Step};
-use crate::state::{AppState, RunningGame};
-use crate::{integrity, java, pack_sync, settings};
+use crate::state::{AppState, GameHandle, RunningGame};
+use crate::{
+    access, discord_auth, discord_rpc, integrity, java, mod_status, pack_sync, playtime,
+    private_mods, reports, settings,
+};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -43,7 +47,8 @@ struct QuarantinedPayload<'a> {
     files: &'a [integrity::QuarantinedFile],
 }
 
-const MAX_MONITOR_ERRORS: u32 = 120;
+const RESTORED_POLL: Duration = Duration::from_secs(2);
+const MOD_STATUS_POLL: Duration = Duration::from_secs(10);
 
 fn check_cancel(cancel: &CancellationToken) -> AppResult<()> {
     if cancel.is_cancelled() {
@@ -59,6 +64,7 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
         .launch_lock
         .try_lock()
         .map_err(|_| AppError::new("already_running", "a launch is already in progress"))?;
+    restore(&app).await;
     if state.running().is_some() {
         return Err(AppError::new(
             "already_running",
@@ -69,6 +75,7 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
     let reporter = Reporter::new(app.clone(), &event_id);
     reporter.step(Step::Checking);
 
+    events::check_supported(&state.paths).await?;
     let event = events::get(&state.paths, &event_id).await?;
     match event.status {
         EventStatus::Ended => return Err(AppError::new("event_ended", "this event has ended")),
@@ -82,6 +89,8 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
         .and_then(|id| settings.accounts.iter().find(|a| &a.id == id))
         .cloned()
         .ok_or_else(|| AppError::new("no_account", "no active account"))?;
+    let session = access::check(&state, &event).await?;
+    check_cancel(&cancel)?;
 
     state.theseus().await?;
     let pack = pack_sync::load_pack(&state.paths, &event, &reporter, &cancel).await?;
@@ -90,7 +99,24 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
     let major = java::required_major(&state.paths, &versions.minecraft).await?;
     let java_exe = java::ensure(&state.paths, major, &reporter, &cancel).await?;
     check_cancel(&cancel)?;
-    let outcome = pack_sync::sync(&state.paths, &event, &pack, &reporter, &cancel).await?;
+    let mut outcome = pack_sync::sync(&state.paths, &event, &pack, &reporter, &cancel).await?;
+    check_cancel(&cancel)?;
+    let private = private_mods::sync(
+        &state.paths,
+        &event,
+        &outcome.game_dir,
+        &outcome.allowed_mods,
+        session.as_ref().map(|s| s.token.as_str()),
+        &reporter,
+        &cancel,
+    )
+    .await;
+    if let (Err(err), Some(session)) = (&private, &session)
+        && err.code == "login_required"
+    {
+        discord_auth::forget_rejected(&state.paths, &session.token).await;
+    }
+    outcome.allowed_mods.extend(private?);
     check_cancel(&cancel)?;
 
     reporter.step(Step::Integrity);
@@ -109,11 +135,28 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
                 files: &report.files,
             },
         );
+        if settings.log_reports {
+            let (event_id, game_dir) = (event.id.clone(), outcome.game_dir.clone());
+            let players = report_players(&settings);
+            tauri::async_runtime::spawn(async move {
+                reports::send(
+                    event_id,
+                    reports::Reason::Quarantine,
+                    &game_dir,
+                    report.files,
+                    players,
+                )
+                .await
+            });
+        }
     }
 
+    check_cancel(&cancel)?;
     reporter.step(Step::Launching);
     apply_launch_overrides(&outcome.instance_id, &settings, &java_exe).await?;
+    mod_status::clear(&outcome.game_dir).await;
     let quick_play = theseus::instance::QuickPlayType::None;
+    let launched_at = chrono::Utc::now();
     let process = match account.kind {
         AccountKind::Offline => {
             theseus::instance::run_with_credentials(
@@ -128,12 +171,35 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
             theseus::instance::run(&outcome.instance_id, quick_play).await?
         }
     };
+    let since = launched_at.timestamp().max(0) as u64;
+    let java = game_process::find_launched_java(since);
+    match java {
+        Some(java) => {
+            let saved = SavedGame {
+                event_id: event.id.clone(),
+                account_id: Some(account.id.clone()),
+                instance_id: outcome.instance_id.clone(),
+                game_dir: outcome.game_dir.clone(),
+                process: java,
+            };
+            game_process::save(&state.paths, &saved).await;
+        }
+        None => {
+            log::warn!("no se puedo encontrr el proceso del juego, el launcher no lo encontrará")
+        }
+    }
     state.set_running(Some(RunningGame {
         event_id: event.id.clone(),
-        instance_id: outcome.instance_id.clone(),
-        process: process.uuid,
+        account_id: Some(account.id.clone()),
+        handle: GameHandle::Spawned {
+            uuid: process.uuid,
+            java,
+            launched_at: since,
+        },
         kill_requested: false,
+        place: None,
     }));
+    discord_rpc::refresh(&state).await;
     let _ = app.emit(
         "launch://started",
         StartedPayload {
@@ -147,8 +213,71 @@ pub async fn play(app: AppHandle, event_id: String) -> AppResult<()> {
         let _ = window.hide();
     }
 
-    tauri::async_runtime::spawn(monitor(app.clone(), outcome.game_dir, chrono::Utc::now()));
+    tauri::async_runtime::spawn(monitor(app.clone(), outcome.game_dir, launched_at));
     Ok(())
+}
+
+pub async fn restore(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    state
+        .restored
+        .get_or_init(|| async {
+            let Some(saved) = game_process::load(&state.paths).await else {
+                return;
+            };
+            if state.running().is_some() || !saved.process.is_alive() {
+                let status = mod_status::read(&saved.game_dir, Some(saved.process.pid)).await;
+                if let Some(seconds) = status.and_then(|s| s.total_seconds)
+                    && let Some(account) = &saved.account_id
+                {
+                    playtime::set(&state.paths, account, &saved.event_id, seconds).await;
+                }
+                game_process::clear(&state.paths).await;
+                return;
+            }
+            log::info!("el juego de {} aun esta abierto", saved.event_id);
+            let started = chrono::DateTime::from_timestamp(saved.process.start_time as i64, 0)
+                .unwrap_or_else(chrono::Utc::now);
+            state.set_running(Some(RunningGame {
+                event_id: saved.event_id,
+                account_id: saved.account_id,
+                handle: GameHandle::Restored(saved.process),
+                kill_requested: false,
+                place: None,
+            }));
+            discord_rpc::refresh(&state).await;
+            tauri::async_runtime::spawn(monitor(app.clone(), saved.game_dir, started));
+        })
+        .await;
+}
+
+async fn read_mod_status(app: &AppHandle, running: &RunningGame, game_dir: &Path) {
+    let state = app.state::<AppState>();
+    let status = mod_status::read(game_dir, running.handle.pid()).await;
+    if state.set_place(status.map(|s| s.place)) {
+        discord_rpc::refresh(&state).await;
+    }
+    if let Some(seconds) = status.and_then(|s| s.total_seconds)
+        && let Some(account) = &running.account_id
+        && playtime::set(&state.paths, account, &running.event_id, seconds).await
+    {
+        let _ = app.emit("playtime://updated", playtime::totals(&state.paths).await);
+    }
+}
+
+async fn game_exit(running: &RunningGame) {
+    match running.handle {
+        GameHandle::Spawned { uuid, .. } => {
+            if let Err(err) = theseus::process::wait_for(uuid).await {
+                log::error!("could not wait for the game: {err}");
+            }
+        }
+        GameHandle::Restored(process) => {
+            while process.is_alive() {
+                tokio::time::sleep(RESTORED_POLL).await;
+            }
+        }
+    }
 }
 
 async fn apply_launch_overrides(
@@ -181,22 +310,17 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
     let Some(running) = state.running() else {
         return;
     };
-    let mut errors = 0;
+    let mut exit = std::pin::pin!(game_exit(&running));
     loop {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        match theseus::process::get_by_instance_id(&running.instance_id).await {
-            Ok(list) if list.iter().any(|p| p.uuid == running.process) => errors = 0,
-            Ok(_) => break,
-            Err(err) => {
-                errors += 1;
-                if errors >= MAX_MONITOR_ERRORS {
-                    log::error!("giving up on the process list: {err}");
-                    break;
-                }
-                log::warn!("could not read the process list: {err}");
+        tokio::select! {
+            _ = &mut exit => break,
+            _ = tokio::time::sleep(MOD_STATUS_POLL) => {
+                read_mod_status(&app, &running, &game_dir).await;
             }
         }
     }
+
+    read_mod_status(&app, &running, &game_dir).await;
 
     let mut status = None;
     for _ in 0..10 {
@@ -208,6 +332,8 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
     }
     let kill_requested = state.running().is_some_and(|r| r.kill_requested);
     state.set_running(None);
+    discord_rpc::refresh(&state).await;
+    game_process::clear(&state.paths).await;
 
     let code = status.as_ref().and_then(|s| s.code);
     let new_crash_report = has_crash_report_since(&game_dir, started).await;
@@ -243,7 +369,26 @@ async fn monitor(app: AppHandle, game_dir: PathBuf, started: chrono::DateTime<ch
                     .into_owned(),
             },
         );
+        let settings = state.settings.read().await.clone();
+        if settings.log_reports {
+            reports::send(
+                running.event_id.clone(),
+                reports::Reason::Crash,
+                &game_dir,
+                Vec::new(),
+                report_players(&settings),
+            )
+            .await;
+        }
     }
+}
+
+fn report_players(settings: &settings::Settings) -> Vec<(String, String)> {
+    settings
+        .accounts
+        .iter()
+        .map(|a| (a.name.clone(), a.id.clone()))
+        .collect()
 }
 
 #[derive(Debug, PartialEq)]
@@ -305,9 +450,21 @@ pub async fn kill(state: &AppState) -> AppResult<()> {
         return Ok(());
     };
     running.kill_requested = true;
-    let instance_id = running.instance_id.clone();
-    state.set_running(Some(running));
-    theseus::instance::kill(&instance_id).await?;
+    state.set_running(Some(running.clone()));
+    // No se usa theseus::instance::kill porque mantiene el lock de la lista de procesos
+    // mientras espera a que el juego cierre y bloquea su propio monitor y el nuestro
+    let process = match running.handle {
+        // Solo hijos java del launcher
+        GameHandle::Spawned {
+            java, launched_at, ..
+        } => java.or_else(|| game_process::find_launched_java(launched_at)),
+        GameHandle::Restored(process) => Some(process),
+    };
+    match process {
+        Some(process) if process.kill() => {}
+        Some(process) => log::warn!("no se pudo detener el proceso {}", process.pid),
+        None => log::warn!("no se encontró el proceso del juego para detenerlo"),
+    }
     Ok(())
 }
 

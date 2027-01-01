@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { api, toAppError, type AppError, type InfernumEvent } from '@/api/tauri'
+import { api, listenTo, toAppError, type AppError, type EventsList, type InfernumEvent } from '@/api/tauri'
 
 export const useEventsStore = defineStore('events', () => {
   const events = ref<InfernumEvent[]>([])
@@ -24,27 +24,29 @@ export const useEventsStore = defineStore('events', () => {
     }
   }
 
-  const byId = (id: string) => events.value.find((e) => e.id === id)
-
-  const storedId = (() => {
-    try {
-      return localStorage.getItem('selectedEvent')
-    } catch {
-      return null
-    }
-  })()
-  const selectedId = ref<string | null>(storedId)
-  const selected = computed(
-    () => byId(selectedId.value ?? '') ?? events.value.find((e) => e.status !== 'ended') ?? events.value[0] ?? null,
-  )
-  function select(id: string) {
-    selectedId.value = id
-    try {
-      localStorage.setItem('selectedEvent', id)
-    } catch {
-      // si localStorage no esta disponible, la selección no se guarda
-    }
+  function apply(list: EventsList) {
+    events.value = list.events
+    offline.value = list.offline
+    error.value = null
   }
 
-  return { events, offline, loading, error, load, byId, selected, select }
+  const keepFresh = () =>
+    Promise.all([listenTo.events(apply), listenTo.outdated((err) => (error.value = err))])
+
+  const byId = (id: string) => events.value.find((e) => e.id === id)
+
+  const defaultEvent = computed(
+    () =>
+      events.value.find((e) => e.status === 'live') ??
+      events.value.find((e) => e.status === 'testing') ??
+      events.value[0] ??
+      null,
+  )
+  const selectedId = ref<string | null>(null)
+  const selected = computed(() => (selectedId.value && byId(selectedId.value)) || defaultEvent.value)
+  function select(id: string) {
+    selectedId.value = id
+  }
+
+  return { events, offline, loading, error, load, keepFresh, byId, selected, select }
 })

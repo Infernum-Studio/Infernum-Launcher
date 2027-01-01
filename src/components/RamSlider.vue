@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = defineProps<{ min: number; max: number; total: number; warnBelow?: number }>()
+const props = defineProps<{ min: number; max: number; total: number; warnBelow?: number; large?: boolean }>()
 const model = defineModel<number>({ required: true })
 const toGb = (mb: number) => Math.round((mb / 1024) * 10) / 10
 const minGb = computed(() => Math.ceil((props.min / 1024) * 10) / 10)
@@ -17,8 +17,8 @@ const gb = (value: number) => value.toFixed(1)
 <template>
   <div>
     <div class="mb-4 flex items-end justify-between">
-      <div class="font-display text-4xl font-bold tabular-nums">
-        {{ gb(valueGb) }}<span class="ml-1 text-base text-muted">GB</span>
+      <div class="font-display font-bold tabular-nums" :class="large ? 'text-8xl leading-[0.85]' : 'text-4xl'">
+        {{ gb(valueGb) }}<span class="ml-1 text-muted" :class="large ? 'text-3xl' : 'text-base'">GB</span>
       </div>
       <span class="text-xs text-faint">{{ $t('settings.ramOf', { total: gb(toGb(props.total)) }) }}</span>
     </div>

@@ -4,7 +4,10 @@ import App from './App.vue'
 import { router } from './router'
 import { i18n } from './i18n'
 import { isAppError, useErrorsStore } from './stores/errors'
+import { trackKeyboard } from './keyboard'
 import './style.css'
+
+trackKeyboard()
 
 const app = createApp(App)
 const pinia = createPinia()

@@ -1,16 +1,46 @@
-use tokio::sync::{Mutex, OnceCell, RwLock};
+use tokio::sync::{Mutex, OnceCell, RwLock, watch};
 use tokio_util::sync::CancellationToken;
 
+use crate::discord_rpc::Presence;
 use crate::error::{AppError, AppResult};
 use crate::paths::Paths;
 use crate::settings::Settings;
 
+#[derive(Debug, Clone, Copy)]
+pub enum GameHandle {
+    Spawned {
+        uuid: uuid::Uuid,
+        java: Option<crate::game_process::GameProcess>,
+        launched_at: u64,
+    },
+    Restored(crate::game_process::GameProcess),
+}
+
+impl GameHandle {
+    pub fn pid(&self) -> Option<u32> {
+        match self {
+            Self::Spawned { java, .. } => java.map(|j| j.pid),
+            Self::Restored(process) => Some(process.pid),
+        }
+    }
+
+    pub fn started_at(&self) -> u64 {
+        match self {
+            Self::Spawned {
+                java, launched_at, ..
+            } => java.map_or(*launched_at, |j| j.start_time),
+            Self::Restored(process) => process.start_time,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RunningGame {
     pub event_id: String,
-    pub instance_id: String,
-    pub process: uuid::Uuid,
+    pub account_id: Option<String>,
+    pub handle: GameHandle,
     pub kill_requested: bool,
+    pub place: Option<crate::mod_status::Place>,
 }
 
 pub struct AppState {
@@ -20,7 +50,11 @@ pub struct AppState {
     pub launch_lock: Mutex<()>,
     pub running: std::sync::Mutex<Option<RunningGame>>,
     cancel: std::sync::Mutex<CancellationToken>,
+    discord_login: std::sync::Mutex<(u64, CancellationToken)>,
     theseus: OnceCell<()>,
+    pub restored: OnceCell<()>,
+    pub presence: watch::Sender<Presence>,
+    pub focus: watch::Sender<bool>,
 }
 
 impl AppState {
@@ -34,7 +68,11 @@ impl AppState {
             launch_lock: Mutex::new(()),
             running: std::sync::Mutex::new(None),
             cancel: std::sync::Mutex::new(CancellationToken::new()),
+            discord_login: std::sync::Mutex::new((0, CancellationToken::new())),
             theseus: OnceCell::new(),
+            restored: OnceCell::new(),
+            presence: watch::Sender::new(Presence::Off),
+            focus: watch::Sender::new(false),
         }
     }
 
@@ -53,8 +91,34 @@ impl AppState {
         self.cancel.lock().expect("cancel lock").cancel();
     }
 
+    pub fn new_discord_login(&self) -> (u64, CancellationToken) {
+        let mut current = self.discord_login.lock().expect("discord lock");
+        current.1.cancel();
+        *current = (current.0 + 1, CancellationToken::new());
+        current.clone()
+    }
+
+    pub fn is_current_discord_login(&self, id: u64) -> bool {
+        self.discord_login.lock().expect("discord lock").0 == id
+    }
+
+    pub fn cancel_discord_login(&self) {
+        self.discord_login.lock().expect("discord lock").1.cancel();
+    }
+
     pub fn running(&self) -> Option<RunningGame> {
         self.running.lock().expect("running lock").clone()
+    }
+
+    pub fn set_place(&self, place: Option<crate::mod_status::Place>) -> bool {
+        let mut running = self.running.lock().expect("running lock");
+        match running.as_mut() {
+            Some(game) if game.place != place => {
+                game.place = place;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn set_running(&self, value: Option<RunningGame>) {

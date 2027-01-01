@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use futures::StreamExt;
+use reqwest::header::{ETAG, IF_NONE_MATCH};
 use sha2::{Digest, Sha256, Sha512};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
@@ -89,17 +90,42 @@ fn check_scheme(url: &str) -> AppResult<()> {
     }
 }
 
+pub struct Fetched {
+    pub bytes: Vec<u8>,
+    pub etag: Option<String>,
+}
+
 pub async fn fetch_bytes(url: &str, max_bytes: usize) -> AppResult<Vec<u8>> {
+    match fetch_if_changed(url, max_bytes, None).await? {
+        Some(fetched) => Ok(fetched.bytes),
+        None => Err(AppError::network(format!("{url}: unexpected 304"))),
+    }
+}
+
+/// Si el servidor responde 304: sigue valiendo ese etag
+pub async fn fetch_if_changed(
+    url: &str,
+    max_bytes: usize,
+    etag: Option<&str>,
+) -> AppResult<Option<Fetched>> {
     check_scheme(url)?;
     if let Some(path) = local_path(url) {
-        return Ok(tokio::fs::read(path).await?);
+        let bytes = tokio::fs::read(path).await?;
+        return Ok(Some(Fetched { bytes, etag: None }));
     }
-    let resp = CLIENT
-        .get(url)
-        .timeout(Duration::from_secs(30))
-        .send()
-        .await?
-        .error_for_status()?;
+    let mut request = CLIENT.get(url).timeout(Duration::from_secs(30));
+    if let Some(etag) = etag {
+        request = request.header(IF_NONE_MATCH, etag);
+    }
+    let resp = request.send().await?.error_for_status()?;
+    if etag.is_some() && resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(None);
+    }
+    let etag = resp
+        .headers()
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
     let mut out = Vec::new();
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
@@ -111,11 +137,43 @@ pub async fn fetch_bytes(url: &str, max_bytes: usize) -> AppResult<Vec<u8>> {
         }
         out.extend_from_slice(&chunk);
     }
-    Ok(out)
+    Ok(Some(Fetched { bytes: out, etag }))
 }
 
 pub async fn download_verified(
     url: &str,
+    dest: &Path,
+    expected: Expected<'_>,
+    size: Size,
+    cancel: &CancellationToken,
+    on_bytes: impl FnMut(u64) + Send,
+) -> AppResult<()> {
+    download(url, None, dest, expected, size, cancel, on_bytes).await
+}
+
+pub async fn download_from_api(
+    url: &str,
+    bearer: Option<&str>,
+    dest: &Path,
+    expected: Expected<'_>,
+    size: Size,
+    cancel: &CancellationToken,
+    on_bytes: impl FnMut(u64) + Send,
+) -> AppResult<()> {
+    download(url, Some(bearer), dest, expected, size, cancel, on_bytes).await
+}
+
+fn denied_code(status: reqwest::StatusCode) -> Option<&'static str> {
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED => Some("login_required"),
+        reqwest::StatusCode::FORBIDDEN => Some("access_denied"),
+        _ => None,
+    }
+}
+
+async fn download(
+    url: &str,
+    api: Option<Option<&str>>,
     dest: &Path,
     expected: Expected<'_>,
     size: Size,
@@ -146,10 +204,20 @@ pub async fn download_verified(
         file.write_all(&bytes).await?;
         on_bytes(total);
     } else {
+        let mut request = CLIENT.get(url);
+        if let Some(Some(token)) = api {
+            request = request.bearer_auth(token);
+        }
         let resp = tokio::select! {
             _ = cancel.cancelled() => return Err(AppError::cancelled()),
-            resp = CLIENT.get(url).send() => resp?.error_for_status()?,
+            resp = request.send() => resp?,
         };
+        if api.is_some()
+            && let Some(code) = denied_code(resp.status())
+        {
+            return Err(AppError::new(code, format!("{url}: {}", resp.status())));
+        }
+        let resp = resp.error_for_status()?;
         let mut stream = resp.bytes_stream();
         loop {
             let chunk = tokio::select! {
@@ -269,6 +337,17 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, "cancelled");
         assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_401_asks_for_login() {
+        use reqwest::StatusCode;
+        assert_eq!(
+            denied_code(StatusCode::UNAUTHORIZED),
+            Some("login_required")
+        );
+        assert_eq!(denied_code(StatusCode::FORBIDDEN), Some("access_denied"));
+        assert_eq!(denied_code(StatusCode::NOT_FOUND), None);
     }
 
     #[test]

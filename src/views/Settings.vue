@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Check } from '@lucide/vue'
 import RamSlider from '@/components/RamSlider.vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import SettingRow from '@/components/SettingRow.vue'
@@ -32,12 +33,15 @@ watch(ram, (value) => {
   ramTimer = setTimeout(() => save({ ramMb: value }).catch(errors.report), 350)
 })
 
-const toggle = (key: 'closeOnLaunch') =>
+const toggle = (key: 'closeOnLaunch' | 'discordRpc' | 'logReports' | 'newsNotifications') =>
   computed({
     get: () => store.settings?.[key] ?? false,
     set: (value: boolean) => save({ [key]: value }).catch(errors.report),
   })
 const closeOnLaunch = toggle('closeOnLaunch')
+const discordRpc = toggle('discordRpc')
+const logReports = toggle('logReports')
+const newsNotifications = toggle('newsNotifications')
 
 async function saveJvmArgs() {
   jvmError.value = null
@@ -48,22 +52,41 @@ async function saveJvmArgs() {
   }
 }
 
+const checking = ref(false)
+const update = ref<Awaited<ReturnType<typeof api.updateCheck>>>()
+
+async function checkUpdate() {
+  checking.value = true
+  update.value = undefined
+  try {
+    update.value = await api.updateCheck()
+  } catch (err) {
+    errors.report(err)
+  } finally {
+    checking.value = false
+  }
+}
+
+function installUpdate() {
+  const action = update.value?.manual ? api.openLink('downloads') : api.updateRestart()
+  action.catch(errors.report)
+}
 </script>
 
 <template>
   <div v-if="store.settings && store.system" class="mx-auto max-w-3xl px-8 pt-16 pb-10">
     <div class="flex items-end justify-between">
-      <h1 class="font-display text-[2.6rem] leading-none font-extrabold uppercase">{{ $t('settings.title') }}</h1>
+      <h1 class="font-display text-[2.6rem] leading-none font-semibold uppercase">{{ $t('settings.title') }}</h1>
       <Transition name="fade">
         <span v-if="saved" class="flex items-center gap-1.5 text-sm text-ok">
-          <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5l3 3 7-7" /></svg>
+          <Check :size="16" :stroke-width="1.8" absolute-stroke-width aria-hidden="true" />
           {{ $t('settings.saved') }}
         </span>
       </Transition>
     </div>
 
     <div class="glass mt-8 rounded-2xl px-7">
-      <SettingRow :title="$t('settings.ram')" :hint="$t('settings.ramHint')">
+      <SettingRow :title="$t('settings.ram')">
         <RamSlider
           v-model="ram"
           :min="store.system.minRamMb"
@@ -76,6 +99,9 @@ async function saveJvmArgs() {
       <SettingRow :title="$t('settings.whilePlaying')">
         <div class="-my-3 divide-y divide-white/6">
           <ToggleSwitch v-model="closeOnLaunch" :label="$t('settings.closeOnLaunch')" />
+          <ToggleSwitch v-model="discordRpc" :label="$t('settings.discordRpc')" />
+          <ToggleSwitch v-model="newsNotifications" :label="$t('settings.newsNotifications')" :hint="$t('settings.newsNotificationsHint')" />
+          <ToggleSwitch v-model="logReports" :label="$t('settings.logReports')" :hint="$t('settings.logReportsHint')" />
         </div>
       </SettingRow>
 
@@ -89,11 +115,24 @@ async function saveJvmArgs() {
 
       <SettingRow :title="$t('settings.folders')">
         <div class="flex flex-wrap gap-2">
-          <template v-if="events.selected">
-            <button class="btn-ghost" @click="api.openFolder('game', events.selected.id).catch(errors.report)">{{ $t('event.openGameFolder') }}</button>
-            <button class="btn-ghost" @click="api.openFolder('logs', events.selected.id).catch(errors.report)">{{ $t('event.openLogs') }}</button>
-          </template>
+          <button class="btn-ghost" @click="api.openFolder('instances').catch(errors.report)">{{ $t('event.openGameFolder') }}</button>
+          <button v-if="events.selected" class="btn-ghost" @click="api.openFolder('logs', events.selected.id).catch(errors.report)">{{ $t('event.openLogs') }}</button>
           <button class="btn-ghost" @click="api.openFolder('launcherLogs').catch(errors.report)">{{ $t('settings.launcherLogs') }}</button>
+        </div>
+      </SettingRow>
+
+      <SettingRow :title="$t('update.title')">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button v-if="update" class="btn-primary" @click="installUpdate">
+            {{ $t(update.manual ? 'update.download' : 'update.install') }}
+          </button>
+          <button v-else class="btn-ghost" :disabled="checking" @click="checkUpdate">
+            {{ $t(checking ? 'update.checking' : 'update.check') }}
+          </button>
+          <p class="text-sm text-muted" role="status">
+            <template v-if="update">{{ $t('update.available', { version: update.version }) }}</template>
+            <template v-else-if="update === null">{{ $t('update.upToDate') }}</template>
+          </p>
         </div>
       </SettingRow>
     </div>

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use futures::{StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
-use theseus::install::InstallJobStatus;
+use theseus::install::{InstallJobStatus, InstallPhaseId, InstallProgress};
 use theseus::prelude::*;
 use tokio_util::sync::CancellationToken;
 
@@ -42,6 +42,8 @@ pub struct EventState {
     pub loader: Option<Loader>,
     pub loader_version: Option<String>,
     pub files: BTreeMap<String, String>,
+    pub private_files: BTreeMap<String, String>,
+    pub access_grant: Option<crate::access::AccessGrant>,
 }
 
 impl EventState {
@@ -197,7 +199,7 @@ pub fn read_mrpack(path: &Path) -> AppResult<Mrpack> {
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().replace('\\', "/");
+        let name = entry.name()?.replace('\\', "/");
         let (target, rel) = if let Some(rel) = name.strip_prefix("overrides/") {
             (&mut overrides, rel.to_string())
         } else if let Some(rel) = name.strip_prefix("client-overrides/") {
@@ -285,6 +287,7 @@ pub async fn sync(
         ensure_instance(paths, &event.id, &mut state, &versions, reporter, cancel).await?;
     let game_dir = theseus::instance::get_full_path(&instance_id).await?;
 
+    reporter.step(Step::Integrity);
     let managed_files = sync_files(&game_dir, pack, &state.files, reporter, cancel).await?;
 
     if state.pack_version.as_deref() != Some(event.pack_version.as_str()) {
@@ -333,18 +336,24 @@ async fn sync_files(
     }
     let to_download: Vec<_> = futures::stream::iter(listed)
         .map(|(file, target, sha512)| async move {
+            if cancel.is_cancelled() {
+                return Err(AppError::cancelled());
+            }
             let ok = matches_hash(&target, &sha512).await;
-            (!ok).then_some((file, target, sha512))
+            Ok((!ok).then_some((file, target, sha512)))
         })
         .buffered(MAX_PARALLEL_HASHES)
-        .filter_map(|changed| async move { changed })
-        .collect()
-        .await;
+        .try_filter_map(|changed| async move { Ok(changed) })
+        .try_collect()
+        .await?;
     for (path, bytes) in pack
         .overrides
         .iter()
         .filter(|(p, _)| is_managed_override(p))
     {
+        if cancel.is_cancelled() {
+            return Err(AppError::cancelled());
+        }
         let sha512 = net::sha512_hex(bytes);
         let unsafe_path = || AppError::new("invalid_pack", format!("unsafe path {path}"));
         let key = paths::normalize_rel(path).ok_or_else(unsafe_path)?;
@@ -394,7 +403,7 @@ async fn matches_hash(path: &Path, sha512: &str) -> bool {
             .is_ok_and(|h| h.eq_ignore_ascii_case(sha512))
 }
 
-fn safe_version(version: &str) -> AppResult<&str> {
+pub(crate) fn safe_version(version: &str) -> AppResult<&str> {
     let ok = !version.is_empty()
         && version.len() <= 64
         && version
@@ -425,7 +434,7 @@ async fn fetch_mrpack(
             cancel,
             |n| {
                 let d = done.fetch_add(n, Ordering::Relaxed) + n;
-                reporter.emit(Step::Pack, None, Some(format!("{} KB", d / 1024)));
+                reporter.fraction(Step::Pack, d, event.pack_size.unwrap_or(0));
             },
         )
         .await?;
@@ -497,7 +506,20 @@ async fn ensure_instance(
     cancel: &CancellationToken,
 ) -> AppResult<String> {
     let loader = versions.loader.to_theseus();
-    let found = find_instance(event_id, state).await?;
+    let found = match find_instance(event_id, state).await? {
+        Some(meta) if !has_game_dir(paths, &meta.instance.path).await? => {
+            log::warn!("la carpeta del evento {event_id} no esta, reinstalando");
+            if let Err(err) = theseus::instance::remove(&meta.instance.id).await {
+                log::warn!("no se pudo eliminar la antigua instancia: {err}");
+            }
+            state.instance_id = None;
+            state.files.clear();
+            state.pack_version = None;
+            state.save(paths, event_id).await?;
+            None
+        }
+        found => found,
+    };
     let Some(meta) = found else {
         reporter.step(Step::Minecraft);
         let job = theseus::install::create_instance(
@@ -569,6 +591,16 @@ async fn ensure_instance(
     Ok(id)
 }
 
+/// Solo se cuenta como borrado si no existe la carpeta.
+/// En caso de algun error de acceso o algo, no se reinstala
+async fn has_game_dir(paths: &Paths, instance_path: &str) -> AppResult<bool> {
+    match tokio::fs::metadata(paths.instances_dir().join(instance_path)).await {
+        Ok(meta) => Ok(meta.is_dir()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err.into()),
+    }
+}
+
 async fn find_instance(
     event_id: &str,
     state: &EventState,
@@ -594,6 +626,22 @@ async fn find_instance(
     }
 }
 
+fn install_progress(
+    phase: InstallPhaseId,
+    progress: Option<&InstallProgress>,
+) -> (Step, Option<f32>) {
+    match phase {
+        InstallPhaseId::DownloadingMinecraft => (
+            Step::Minecraft,
+            progress
+                .filter(|p| p.total > 0)
+                .map(|p| p.current as f32 * 100.0 / p.total as f32),
+        ),
+        InstallPhaseId::RunningLoaderProcessors => (Step::Loader, None),
+        _ => (Step::Minecraft, None),
+    }
+}
+
 async fn wait_for_job(
     job_id: &str,
     reporter: &Reporter,
@@ -605,13 +653,14 @@ async fn wait_for_job(
         .map_err(|_| AppError::new("launcher_core", format!("bad job id {job_id}")))?;
     let mut last_progress = None;
     let mut last_change = Instant::now();
+    let mut cancelling = false;
     loop {
         let snap = theseus::install::get_job(job_id).await?;
         match snap.status {
             InstallJobStatus::Queued | InstallJobStatus::Running => {
-                if cancel.is_cancelled() {
+                if cancel.is_cancelled() && !cancelling {
+                    cancelling = true;
                     let _ = theseus::install::cancel_job(job_id).await;
-                    return Err(AppError::cancelled());
                 }
                 let progress = snap.progress.as_ref().map(|p| (p.current, p.total));
                 if progress != last_progress {
@@ -627,18 +676,19 @@ async fn wait_for_job(
                         loader,
                     ));
                 }
-                let percent = snap
-                    .progress
-                    .as_ref()
-                    .filter(|p| p.total > 0)
-                    .map(|p| p.current as f32 * 100.0 / p.total as f32);
-                reporter.emit(Step::Minecraft, percent, loader.map(String::from));
+                let (step, percent) = if cancelling {
+                    (Step::Cancelling, None)
+                } else {
+                    install_progress(snap.phase, snap.progress.as_ref())
+                };
+                reporter.emit(step, percent, loader.map(String::from));
                 tokio::time::sleep(Duration::from_millis(300)).await;
             }
             InstallJobStatus::Succeeded => return Ok(snap.instance_id),
             InstallJobStatus::Canceled => {
                 return Err(AppError::new("cancelled", "install was cancelled"));
             }
+            _ if cancelling => return Err(AppError::cancelled()),
             status => {
                 let detail = snap
                     .error
@@ -666,12 +716,55 @@ fn install_failed(message: String, loader: Option<&str>) -> AppError {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_the_minecraft_download_has_a_percent() {
+        let counter = |current, total| InstallProgress {
+            current,
+            total,
+            secondary: None,
+        };
+        let shown = |phase, current, total| install_progress(phase, Some(&counter(current, total)));
+        assert_eq!(
+            shown(InstallPhaseId::PreparingJava, 4, 4),
+            (Step::Minecraft, None)
+        );
+        assert_eq!(
+            shown(InstallPhaseId::DownloadingMinecraft, 30, 120),
+            (Step::Minecraft, Some(25.0))
+        );
+        assert_eq!(
+            shown(InstallPhaseId::RunningLoaderProcessors, 2, 3),
+            (Step::Loader, None)
+        );
+    }
+
     fn event(pack_url: String, sha512: &str) -> Event {
         serde_json::from_value(serde_json::json!({
             "id": "test_event", "name": {}, "status": "live",
             "packUrl": pack_url, "packSha512": sha512, "packVersion": "1.0.0"
         }))
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn game_dir_check_tells_deleted_from_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().to_path_buf());
+        assert!(
+            !has_game_dir(&paths, "hellcraft2").await.unwrap(),
+            "a deleted folder is not an error"
+        );
+        tokio::fs::create_dir_all(paths.instances_dir().join("hellcraft2"))
+            .await
+            .unwrap();
+        assert!(has_game_dir(&paths, "hellcraft2").await.unwrap());
+        tokio::fs::write(paths.instances_dir().join("file"), b"x")
+            .await
+            .unwrap();
+        assert!(
+            !has_game_dir(&paths, "file").await.unwrap(),
+            "a file is not a game folder"
+        );
     }
 
     #[tokio::test]
@@ -907,25 +1000,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancelled_sync_leaves_no_partial_files() {
+    async fn cancelling_stops_the_check_of_installed_files() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.jar");
-        std::fs::write(&src, b"mod a").unwrap();
-        let game = dir.path().join("game");
-        let mut pack = pack_with(&[("minecraft", "1.21.1")]);
-        pack.index.files.push(pack_file(
+        std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+        std::fs::write(dir.path().join("mods/a.jar"), b"jar").unwrap();
+        let mut pack = pack_with(&[("minecraft", "1.21.11")]);
+        pack.index.files = vec![pack_file(
             "mods/a.jar",
-            format!("file://{}", src.display()),
-            b"mod a",
-        ));
+            "https://x.test/a.jar".into(),
+            b"jar",
+        )];
         let cancel = CancellationToken::new();
         cancel.cancel();
-        let err = sync_files(&game, &pack, &BTreeMap::new(), &Reporter::silent(), &cancel)
-            .await
-            .unwrap_err();
-        assert_eq!(err.code, "cancelled");
-        let leftovers = std::fs::read_dir(game.join("mods")).map_or(0, |d| d.count());
-        assert_eq!(leftovers, 0);
+        let result = sync_files(
+            dir.path(),
+            &pack,
+            &BTreeMap::new(),
+            &Reporter::silent(),
+            &cancel,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code, "cancelled");
     }
 
     #[test]
