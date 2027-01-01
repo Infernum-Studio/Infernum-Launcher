@@ -199,7 +199,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/mldsa-venv"
           py="$RUNNER_TEMP/mldsa-venv/bin/python"
           [ -x "$py" ] || py="$RUNNER_TEMP/mldsa-venv/Scripts/python.exe"
-          "$py" -m pip install --quiet cryptography==50.0.1
+          "$py" -m pip install --quiet cryptography==51.0.1
           "$py" - <<'EOF'
           import base64, os, pathlib
           from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA87PrivateKey
